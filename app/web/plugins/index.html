@@ -1,0 +1,165 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MPL-2.0
+     LOOM-8's plugins page: install and remove the engine plugins on the FM-1 (Chrome or Edge, Web MIDI).
+     tools/plugins_page.py inlines fm1ports.js, loom_samples.js and plugins.js at LIB and the build's plugin
+     pack at PACK, so the page works on its own, from a web server or opened as a file -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plugins · LOOM-8</title>
+<style>
+  :root { --ground: #f4f3f1; --ink: #1c1c20; --muted: #5f5f67; --rule: #dcdbd8; --card: #fff;
+          --accent: #b0285f; --on-accent: #fff; --bad: #b3261e; color-scheme: light; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --ground: #000; --ink: #ebebee; --muted: #a2a2aa; --rule: #2e2e34; --card: #141418;
+      --accent: #ff5caa; --on-accent: #1a0010; --bad: #ff8a80; color-scheme: dark; }
+  }
+  :root[data-theme="dark"] { --ground: #000; --ink: #ebebee; --muted: #a2a2aa; --rule: #2e2e34; --card: #141418;
+    --accent: #ff5caa; --on-accent: #1a0010; --bad: #ff8a80; color-scheme: dark; }
+  body { margin: 0; background: var(--ground); color: var(--ink); padding: 48px 16px 64px;
+         font: 400 16px/1.6 "Barlow", "Helvetica Neue", Arial, sans-serif; }
+  main { max-width: 46rem; margin: 0 auto; }
+  h1 { font: 700 2.4rem/1 "Barlow Semi Condensed", "Barlow", sans-serif; margin: 0 0 1rem; }
+  p { margin: 0 0 1rem; }
+  a { color: var(--accent); }
+  .small { color: var(--muted); font-size: .9rem; }
+  button { font: 600 15px "Barlow", "Helvetica Neue", Arial, sans-serif; background: var(--accent); color: var(--on-accent);
+           border: 1px solid var(--accent); border-radius: 999px; padding: 6px 16px; cursor: pointer; }
+  button.quiet { background: none; color: var(--ink); border-color: var(--rule); }
+  button:disabled { opacity: .35; cursor: default; }
+  .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 0 0 1.2rem; }
+  #status { color: var(--muted); font-size: 15px; }
+  #alert { font-weight: 600; color: var(--bad); }
+  #alert:empty { display: none; }
+  progress { width: 100%; accent-color: var(--accent); }
+  ul { list-style: none; padding: 0; margin: 0 0 1.2rem; border-top: 1px solid var(--rule); }
+  li { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+  li .name { font-weight: 600; min-width: 6.5em; }
+  li .facts { color: var(--muted); font-size: 14px; flex: 1 1 12em; }
+  li .state { font-size: 14px; }
+  li button { min-width: 6.5em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Plugins</h1>
+  <p>Choose the sound engines on your FM-1. Connect it by USB, with LOOM-8 running, and use Chrome or Edge. MIDI is
+    always built in.</p>
+  <div class="bar">
+    <button id="connect">Connect</button>
+    <button class="quiet" id="all" disabled>Install all</button>
+    <span id="status" role="status"></span>
+  </div>
+  <p id="alert" role="alert"></p>
+  <progress id="progress" max="1" value="0" hidden aria-label="Progress"></progress>
+  <ul id="list"></ul>
+  <p class="small">A newly installed engine appears after you switch the FM-1 off and on. A removed one stops at once. A
+    track that uses a missing engine keeps its settings and is silent. The FM-1's sound may stutter while it writes.</p>
+  <p class="small">Plugins only work with the firmware they were built with. <span id="packnote"></span>
+    <label>Use another plugin pack (loom.plugins): <input type="file" id="packfile" accept=".plugins,.zip"></label></p>
+</main>
+<script type="module">
+/*LIB*/
+const PACK = /*PACK*/null;
+const $ = (id) => document.getElementById(id);
+let link = null, pack = null, info = null, busy = false;
+
+const hex = (n) => n.toString(16).toUpperCase().padStart(8, "0");
+const say = (t) => { $("status").textContent = t; };
+const fail = (t) => { $("alert").textContent = t; };
+const matches = () => !!(pack && info && info.build === pack.build && info.count === pack.plugs.length);
+const stored = (p) => !!(info.stored >> p.k & 1);
+const running = (p) => !!(info.running >> p.k & 1);
+
+function render() {
+  const ok = matches();
+  $("list").textContent = "";
+  for (const p of pack ? pack.plugs : []) {
+    const li = document.createElement("li");
+    const span = (cls, text) => Object.assign(document.createElement("span"), { className: cls, textContent: text });
+    const state = !info || !ok ? "" : !stored(p) ? "Not installed" : running(p) ? "Installed" : "Installed: restart the FM-1";
+    const b = Object.assign(document.createElement("button"), { textContent: ok && stored(p) ? "Remove" : "Install" });
+    if (ok && stored(p)) b.className = "quiet";
+    b.disabled = busy || !ok;
+    b.setAttribute("aria-label", `${b.textContent} ${p.name}`);
+    b.onclick = () => work(() => (stored(p) ? remove(p) : install([p])));
+    li.append(span("name", p.name), span("facts", `${p.engines === p.name ? "" : `${p.engines} · `}${(p.image.length / 1024).toFixed(1)} KB`),
+              span("state", state), b);
+    $("list").append(li);
+  }
+  $("all").disabled = busy || !ok || pack.plugs.every(stored);
+  $("connect").disabled = busy;
+  $("packfile").disabled = busy;
+  $("packnote").textContent = pack ? `This pack is for build ${hex(pack.build)}.` : "This page holds no plugin pack.";
+  if (info && pack && !ok) {
+    fail(`The FM-1's firmware (build ${hex(info.build)}) is not the one this plugin pack was built with ` +
+         `(build ${hex(pack.build)}). Install the firmware from the same build, or choose its loom.plugins below.`);
+  }
+}
+
+async function work(f) {
+  if (busy) return;
+  busy = true;
+  fail("");
+  render();
+  try { await f(); }
+  catch (e) { say(""); fail(e.message); }
+  finally {
+    if (link && info) info = await pluginInfo(link).catch(() => info);
+    busy = false;
+    $("progress").hidden = true;
+    render();
+  }
+}
+
+async function connect() {
+  if (!navigator.requestMIDIAccess) throw new Error("This browser can't talk to MIDI devices. Use Chrome or Edge.");
+  let midi;
+  try { midi = await navigator.requestMIDIAccess({ sysex: true }); }
+  catch (_) { throw new Error("MIDI with SysEx was not allowed. Allow MIDI in the site settings, then try again."); }
+  say("Looking for the FM-1…");
+  if (link) link.close();
+  link = null;
+  info = null;
+  const res = await seekLink(midi);
+  if (!res.link) throw new Error(notFound(res, "the plugins page"));
+  link = res.link;
+  info = await pluginInfo(link);
+  say("Connected.");
+}
+
+async function install(plugs) {
+  const bar = $("progress");
+  info = await pluginInfo(link);
+  if (!matches()) return;
+  bar.hidden = false;
+  let done = 0;
+  for (const p of plugs.filter((p) => !stored(p))) {
+    say(`Installing ${p.name}…`);
+    await installPlugin(link, p, (f) => { bar.value = (done + f) / plugs.length; });
+    done++;
+  }
+  say("Done. Switch the FM-1 off and on to use what you installed.");
+}
+
+async function remove(p) {
+  info = await pluginInfo(link);
+  if (!matches()) return;
+  say(`Removing ${p.name}…`);
+  await removePlugin(link, p);
+  say(`Removed ${p.name}.`);
+}
+
+async function load(bytes) { pack = await readPack(bytes); }
+
+$("connect").onclick = () => work(connect);
+$("all").onclick = () => work(() => install(pack.plugs));
+$("packfile").onchange = (e) => {
+  const f = e.target.files[0];
+  if (f) work(async () => load(new Uint8Array(await f.arrayBuffer())));
+};
+work(async () => { if (PACK) await load(Uint8Array.from(atob(PACK), (c) => c.charCodeAt(0))); });
+</script>
+</body>
+</html>

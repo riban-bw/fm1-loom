@@ -38,6 +38,7 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SRC / "base" / "tools"))
 import changelog  # noqa: E402  (what's new: the releases' notes)
+import plugins_page  # noqa: E402
 import make_site as base_site  # noqa: E402  (fm1-base's: the installer, the backup page, the package format)
 from make_site import product_of, strip_module  # noqa: E402
 
@@ -86,7 +87,7 @@ SITE_CSS = """<style>
 @media (max-width: 520px) { .lm-top nav { margin-left: 0; width: 100%%; } }
 </style>""" % (tokens(PALETTE["light"]), tokens(PALETTE["dark"]), tokens(PALETTE["dark"]))
 
-SECTIONS = [("emu/", "Try it"), ("manual/", "Manual"), ("install/", "Install"), ("samples/", "Samples"), ("presets/", "Presets"),
+SECTIONS = [("emu/", "Try it"), ("manual/", "Manual"), ("install/", "Install"), ("samples/", "Samples"), ("plugins/", "Plugins"), ("presets/", "Presets"),
             ("backup/", "Backup"), ("export/", "Export"), ("changes/", "What's new")]   # (no Mirror since 0.19: the firmware has no mirroring)
 
 
@@ -193,6 +194,7 @@ firmware, and the installer can always put M-VAVE's own firmware back. Install a
   <a href="manual/"><strong>Read the manual</strong><span>Start with the ten-minute quick start, then look up any page or gesture.</span></a>
   <a href="install/"><strong>Install</strong><span>Connect your FM-1 by USB and install from Chrome or Edge. There's nothing to install on your computer.</span></a>
   <a href="samples/"><strong>Samples</strong><span>Load up to 32 of your own samples onto the FM-1, and rename, reorder or swap them any time.</span></a>
+  <a href="plugins/"><strong>Plugins</strong><span>Choose which sound engines are on your FM-1.</span></a>
   <a href="presets/"><strong>Presets</strong><span>Send preset packs to the FM-1's 64 user presets.</span></a>
   <a href="backup/"><strong>Backup</strong><span>Save your projects, presets and samples to a file, and load them back later.</span></a>
   <a href="export/"><strong>Export</strong><span>Make a WAV of a song or a scene from one of your projects, or its stems, in your browser.</span></a>
@@ -459,13 +461,20 @@ def main(pkg, version, out, card=None):
                      ("LICENSE", conf.get("licence", "MPL-2.0")), ("CREDITS", " " + credits if credits else "")):
         page = page.replace("{{" + key + "}}", val)
     # what's new: this version's notes under the installer, a line at its top; every version's on changes/
-    rel = changelog.releases(REPO)
+    try:
+        rel = changelog.releases(REPO)
+    except SystemExit:
+        print("Warning: GitHub releases unavailable; omitting changelog.")
+        rel = []
+
     intro, stock = '<p data-t="intro">', '<h2 data-t="stockh">'
     for mark in (intro, stock):
         if page.count(mark) != 1:
             raise SystemExit(f"base/web/installer.html must contain {mark} once")
-    page = page.replace(intro, changelog.line(rel, version) + "\n  " + intro)
-    page = page.replace(stock, changelog.latest(rel, version, REPO) + "\n  " + stock)
+    if rel:
+        page = page.replace(intro, changelog.line(rel, version) + "\n  " + intro)
+        page = page.replace(stock, changelog.latest(rel, version, REPO) + "\n  " + stock)
+
     # since 0.7 the breaks are a pack for the user bank: say so where the firmware is installed
     warn = '<p data-t="warn">'
     if page.count(warn) != 1:
@@ -501,6 +510,11 @@ def main(pkg, version, out, card=None):
         strip_module((SRC / "app" / "web" / f).read_text(encoding="utf-8"))       # presets.js's kit messages, kit.js)
         for f in ("presets/presets.js", "samples/kit.js"))), encoding="utf-8")
     shutil.copy(SRC / "app" / "web" / "samples" / "kitdata.json", out / "samples" / "kitdata.json")
+    pack = Path(pkg).with_name("loom.plugins")
+    if not pack.is_file():
+        raise SystemExit(f"{pack}: not there (./build.sh --release {version} writes it)")
+    (out / "plugins").mkdir()
+    (out / "plugins" / "index.html").write_text(plugins_page.page(pack), encoding="utf-8")
     if card:                                      # the card build's samples page (samples/card/): /samples on the card
         cpage = (SRC / "app" / "web" / "card_samples" / "index.html").read_text(encoding="utf-8")
         if cpage.count("/*LIB*/") != 1:
@@ -565,7 +579,25 @@ def main(pkg, version, out, card=None):
     # the screen reader's words files (fm1-reader): every one ever made, for the devices that point at them
     shutil.copytree(SRC / "app" / "web" / "words", out / "words")
     (out / "changes").mkdir()
-    (out / "changes" / "index.html").write_text(changelog.page(rel, REPO, CHANGES_STYLE), encoding="utf-8")
+    if rel:
+        (out / "changes" / "index.html").write_text(
+            changelog.page(rel, REPO, CHANGES_STYLE), encoding="utf-8")
+    else:
+        (out / "changes" / "index.html").write_text(
+            """<!doctype html>
+            <html>
+            <head>
+                <meta charset="utf-8">
+                <title>What's new</title>
+            </head>
+            <body>
+                <main>
+                    <h1>What's new</h1>
+                    <p>Release notes unavailable.</p>
+                </main>
+            </body>
+            </html>""",
+            encoding="utf-8")
     pages = [("index.html", ""), ("manual/index.html", "manual/"), ("install/index.html", "install/"),
              ("backup/index.html", "backup/"), ("samples/index.html", "samples/"),
              ("export/index.html", "export/"), ("emu/index.html", "emu/"), ("changes/index.html", "changes/")]

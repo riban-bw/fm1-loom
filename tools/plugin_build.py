@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "base" / "tools"))
 import build  # noqa: E402
+import plugins_page  # noqa: E402
 
 # the order is dsp/plug.h's PL_* (saved in each header)
 NAMES = ("knit", "rayon", "jacquard", "bellows", "braids", "sample", "tulle", "lace", "grand", "tartan", "acid", "kit")
@@ -153,8 +154,6 @@ def check_refs(elf, slots):
 def main():
     args = set(sys.argv[1:])
     if args & {"--host", "--web", "--rfm1"} or os.environ.get("LOOM_CARD") == "1":
-        if not args & {"--host", "--web"}:
-            (build.OUT / (build.NAME + ".plugins")).unlink(missing_ok=True)
         return build.main()
     want = preinstalled()
     build.app_end = lambda: APP_END
@@ -209,6 +208,9 @@ def main():
                 print(f"plugin   {n:9} {len(blob):6} B  at {off:#x} ({size // 1024} KB)")
             z.writestr("index.txt", "\n".join(lines) + "\n")
         print(f"plugins  {pack}  build {ident:08X}")
+        web = build.OUT / "plugins.html"
+        web.write_text(plugins_page.page(pack), encoding="utf-8")
+        print(f"plugins  {web}  (open it in Chrome or Edge)")
         pre = build.OUT / "plugins-preinstall.bin"
         pre.write_bytes(region)
         build.CONF["extras"] = [*build.CONF.get("extras", []), f"{pre}@{APP_END:#x}"]

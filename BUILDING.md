@@ -130,6 +130,13 @@ The standard firmware (`./build.sh`) has its engines as plugins, which can be in
 without reflashing. MIDI and multi stay built in. The simulator, the browser emulator and the card build have every
 engine built in.
 
+To add or remove them from a browser, open `app/build/plugins.html` (each build writes it, its plugin pack inside) in
+Chrome or Edge with the FM-1 on USB, and press Connect. It works as a file, with no server. The published site has the
+same page at `plugins/`, holding the release's pack.
+
+M-Flasher writes the firmware and resource region of a package but not its plugins, so after installing with it, add
+them with this page.
+
 The firmware package carries the plugins too, so flashing it installs them: by default all of them. `app/plugins.list`
 says which (one name a line), and `LOOM_PLUGIN_LIST` overrides it for one build:
 
@@ -153,7 +160,7 @@ acid, kit (drumline, d909, digisophie).
   uninstalled by hand and listed comes back.
 - An install takes effect after the FM-1 is switched off and on. An uninstall stops the engine at once.
 - `app/build/loom.plugins` only works with the firmware from the same build.
-- The web installer flashes the listed plugins with the firmware; it cannot install or uninstall single ones.
+- The web installer and `fm1_install.py` flash the listed plugins with the firmware.
 
 The plugins live in flash from `LOOM_APP_END` (0x7A000) to 0x97000, one slot of whole 4 KB sectors each, so the user
 sample bank keeps all 200 KB. This ends the app area below the 0x93000 that fm1-base supports

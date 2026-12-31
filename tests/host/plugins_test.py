@@ -4,10 +4,12 @@
 flash of its own (NOR: an erase sets a sector's bits, a write only clears them)."""
 import os
 import random
+import shutil
 import struct
 import subprocess
 import sys
 import tempfile
+import zipfile
 import zlib
 from pathlib import Path
 
@@ -80,6 +82,7 @@ int main(void)
 """
 
 BUILD = 0x1234ABCD
+SLOT = 0x3000
 
 
 class Fake:
@@ -151,6 +154,16 @@ def main():
         lp.run(link, "list", [], pack)
         link.p.stdin.close()
         assert link.p.wait() == 0, "the harness ran clean"
+        if shutil.which("node"):
+            z = Path(d) / "t.plugins"
+            with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as out:
+                for _, name, blob, _ in plugs:
+                    out.writestr(f"{name}.bin", blob)
+                out.writestr("index.txt", "\n".join([f"build {BUILD:08X}"] + [f"{k} {n} {len(b)} {SLOT} {e}"
+                                                    for k, n, b, e in plugs]) + "\n")
+            subprocess.run(["node", str(ROOT / "tests" / "host" / "plugins_web.mjs"), str(exe), str(z)], check=True)
+        else:
+            print("plugins-web: skipped (no node)")
     print("plugins: ok")
 
 
