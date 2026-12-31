@@ -35,6 +35,9 @@ static uint8_t flash[NPLUG * SLOT];
 #define PLUG_SLOT_OFF(k) ((uint32_t)(k) * SLOT)
 #define PLUG_SLOT_SIZE(k) SLOT
 volatile uint32_t synth_plugins;
+#define PLUG_CODE_END (flash + sizeof flash)
+static const void *code_window;
+static void plat_code_window(const void *end) { code_window = end; }
 static const uint8_t *plat_data(uint32_t off) { return flash + off; }
 static int plat_data_erase(uint32_t off) { memset(flash + off, 0xFF, 0x1000); return 0; }
 static uint32_t plat_lock(void) { return 0; }
@@ -56,6 +59,10 @@ int main(void)
     memset(flash, 0xFF, sizeof flash);
     plug_expect_set();
     plug_boot();
+    if (code_window != flash + sizeof flash) {
+        fputs("plug_boot left the plugins outside the guard's code window\n", stderr);
+        return 1;
+    }
     for (;;) {
         uint32_t n;
         if (fread(&n, 4, 1, stdin) != 1 || fread(f, 1, n, stdin) != n)

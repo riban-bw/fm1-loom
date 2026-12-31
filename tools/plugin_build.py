@@ -22,6 +22,8 @@ import build  # noqa: E402
 # the order is dsp/plug.h's PL_* (saved in each header)
 NAMES = ("knit", "rayon", "jacquard", "bellows", "braids", "sample", "tulle", "lace", "grand", "tartan", "acid", "kit")
 ENGINES = {"braids": "cane, voile", "sample": "sample, slice"}
+ALIASES = {"cane": "braids", "voile": "braids", "slice": "sample", "drum": "kit", "drums": "kit",
+           "drumline": "kit", "d909": "kit", "digisophie": "kit"}
 APP_END = int(os.environ.get("LOOM_APP_END", "0x7A000"), 0)
 DATA_LO = 0x97000
 SECTOR = 0x1000
@@ -51,6 +53,24 @@ def section_sizes(objs):
             if m:
                 size[m[1]] += int(m[2], 16) + int(m[3])
     return size
+
+
+def preinstalled():
+    """the plugins the firmware package installs: LOOM_PLUGIN_LIST (names, commas or spaces), else the
+    names in app/plugins.list; "all" and "none" stand for themselves"""
+    text = os.environ.get("LOOM_PLUGIN_LIST")
+    if text is None:
+        text = "\n".join(line.split("#")[0] for line in (ROOT / "app" / "plugins.list").read_text().splitlines())
+    want = set()
+    for w in text.replace(",", " ").lower().split():
+        if w == "all":
+            want.update(NAMES)
+        elif w != "none":
+            n = ALIASES.get(w, w)
+            if n not in NAMES:
+                raise SystemExit(f"plugins: no plugin {w!r} (there are: {', '.join(NAMES)})")
+            want.add(n)
+    return [n for n in NAMES if n in want]
 
 
 def layout(objs):
@@ -136,7 +156,9 @@ def main():
         if not args & {"--host", "--web"}:
             (build.OUT / (build.NAME + ".plugins")).unlink(missing_ok=True)
         return build.main()
+    want = preinstalled()
     build.app_end = lambda: APP_END
+    build.fm1pkg_make.XRES_WINDOWS = ((APP_END, DATA_LO), (0xE5000, 0xFC000))
     build.CFLAGS.append("-DLOOM_PLUGINS=1")
     real_tc, real_app = build.tc, build.build_app
     state = {}
@@ -171,6 +193,7 @@ def main():
         img = img[:at + 8] + struct.pack("<I", ident) + img[at + 12:]
         (build.OUT / (build.NAME + ".bin")).write_bytes(img)
         pack = build.OUT / (build.NAME + ".plugins")
+        region = bytearray(b"\xFF" * (max(o + s for o, s in slots.values()) - APP_END))
         with zipfile.ZipFile(pack, "w", zipfile.ZIP_DEFLATED) as z:
             lines = [f"build {ident:08X}"]
             for i, (n, body) in enumerate(bodies.items()):
@@ -180,10 +203,16 @@ def main():
                 if any(blob[s + 0xF06:s + 0xF08] == b"AT" for s in range(0, len(blob), SECTOR)):
                     raise SystemExit(f"plugins: {n} holds an update record's mark at 0xF06 of a sector")
                 z.writestr(f"{n}.bin", blob)
+                if n in want:
+                    region[off - APP_END:off - APP_END + len(blob)] = blob
                 lines.append(f"{i} {n} {len(blob)} {size} {ENGINES.get(n, n)}")
                 print(f"plugin   {n:9} {len(blob):6} B  at {off:#x} ({size // 1024} KB)")
             z.writestr("index.txt", "\n".join(lines) + "\n")
         print(f"plugins  {pack}  build {ident:08X}")
+        pre = build.OUT / "plugins-preinstall.bin"
+        pre.write_bytes(region)
+        build.CONF["extras"] = [*build.CONF.get("extras", []), f"{pre}@{APP_END:#x}"]
+        print("plugins  installed with the firmware: " + (", ".join(want) or "none"))
         return (img, *rest)
 
     build.tc, build.build_app = tc, build_app

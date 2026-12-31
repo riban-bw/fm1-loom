@@ -1,0 +1,52 @@
+# engines whose plugin is not installed are not offered (the simulator has them all built in: "plugins MASK"
+# says which are installed, bit k = dsp/plug.h's PL_k). Here: knit (bit 0) and acid (bit 10)
+wait 300
+plugins 0x401
+track 2
+tap EDIT
+tap SEL
+row ENGINE
+rowval ENGINE = knit
+turn ALGO 1
+rowval ENGINE = acid
+turn ALGO 1
+rowval ENGINE = midi
+turn ALGO 1
+rowval ENGINE = midi
+turn ALGO -1
+rowval ENGINE = acid
+turn ALGO -1
+rowval ENGINE = knit
+turn ALGO -1
+rowval ENGINE = knit
+# a new project: no track on a missing engine (the drum track too)
+tap HOME
+projnew
+wait 300
+track 1
+tap EDIT
+tap SEL
+rowval ENGINE = knit
+norow KIT
+tap HOME
+track 3
+tap EDIT
+tap SEL
+rowval ENGINE = knit
+tap HOME
+# the drumline missing under a drum track: no kits offered
+plugins 0xFFFFFFFF
+projnew
+wait 300
+track 1
+tap EDIT
+tap SEL
+row KIT
+tap HOME
+plugins 0x1
+tap EDIT
+tap SEL
+norow KIT
+norow SAVE KIT
+norow RANDOMIZE KIT
+rowval ENGINE = knit

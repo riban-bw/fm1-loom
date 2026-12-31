@@ -24,6 +24,7 @@ static const uint8_t *const PLUG_SLOT[NPLUG][2] = {PLUG_LIST(PLUG_ROW)};
 /* (where a slot is read in the flash: its distance from the start of the data window it lies in) */
 #define PLUG_SLOT_OFF(k) (PLAT_XDATA0_LO + (uint32_t)((uintptr_t)PLUG_SLOT[k][0] - (uintptr_t)plat_data(PLAT_XDATA0_LO)))
 #define PLUG_SLOT_SIZE(k) ((uint32_t)(PLUG_SLOT[k][1] - PLUG_SLOT[k][0]))
+#define PLUG_CODE_END (PLUG_SLOT[NPLUG - 1][1])
 #endif
 
 static uint32_t plug_crc32(const uint8_t *p, uint32_t n)
@@ -53,7 +54,11 @@ static uint32_t plug_scan(void)
         m |= (uint32_t)plug_valid(k) << k;
     return m;
 }
-static void plug_boot(void) { synth_plugins = plug_scan(); }
+static void plug_boot(void)
+{
+    plat_code_window(PLUG_CODE_END);
+    synth_plugins = plug_scan();
+}
 /* uninstall: the engine stops first, then its slot is erased. 0 ok, 1 no such plugin, 2 erase failed */
 static int plug_erase(int k)
 {

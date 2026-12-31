@@ -513,7 +513,7 @@ static void preset_step(int trk, int d)
                 at = n;
             n++;
         }
-    if (!n) {
+    if (!n || !synth_has_engine(eng)) {
         say_no_bb(S_NO_PRESETS, S_FOR_THIS_ENGINE);
         return;
     }
@@ -4847,17 +4847,16 @@ static void list_back(void)
 static const uint8_t EG_ORDER[NENGINE] = {EG_KNIT, EG_RAYON, EG_JACQUARD, EG_BELLOWS, EG_TARTAN, EG_CANE,
                                           EG_LACE, EG_VOILE, EG_SAMPLE, EG_SLICE, EG_TULLE, EG_MULTI, EG_DRUMLINE,
                                           EG_ACID, EG_GRAND, EG_MIDI};
+static int eg_offered(int e) { return (LOOM_CARD || e != EG_MULTI) && synth_has_engine(e); }
 static int eg_step(int e, int d)
 {
     int i = 0;
     while (i < NENGINE - 1 && EG_ORDER[i] != e)
         i++;
-    i = clampi(i + d, 0, NENGINE - 1);
-#if !LOOM_CARD
-    if (EG_ORDER[i] == EG_MULTI)                 /* (multi: the card build's) */
-        i = clampi(i + (d < 0 ? -1 : 1), 0, NENGINE - 1);
-#endif
-    return EG_ORDER[i];
+    for (i += d; i >= 0 && i < NENGINE; i += d)
+        if (eg_offered(EG_ORDER[i]))
+            return EG_ORDER[i];
+    return e;
 }
 static void list_open(void)
 {
@@ -4869,6 +4868,8 @@ static void list_open(void)
     lst.sel = lst.top = 0;
     list_sec = 0;
     ui.pick_engine = proj.trk[sel_trk()].par[TP_ENGINE] % NENGINE;
+    if (!eg_offered(ui.pick_engine))
+        ui.pick_engine = (uint8_t)(eg_offered(EG_ORDER[0]) ? EG_ORDER[0] : eg_step(EG_ORDER[0], 1));
     if (PAGE_BTN[page_group(ui.page)].btn == B_GLO && proj_slot < NPROJ)   /* SAVE TO starts on the slot open */
         ui.pick_save = proj_slot;
     list_build();
@@ -5083,7 +5084,10 @@ static void list_change_do(int32_t e)
         }
         break;
     }
-    case A_PRESET: ui.pick_preset = (uint16_t)((ui.pick_preset + d + NPRESETS) % (NPRESETS ? NPRESETS : 1)); break;
+    case A_PRESET:
+        if (preset_next(ui.pick_preset, d) >= 0)
+            ui.pick_preset = (uint16_t)preset_next(ui.pick_preset, d);
+        break;
     case A_BT_AUDIO:
         if (bt.want != (uint8_t)(d > 0))
             bt_audio_set(d > 0);
@@ -5924,6 +5928,8 @@ static void kit_step(int trk, int d)
 {
     char t[24], a[16];
     int at = -1, n = 0, to, k, all;
+    if (!synth_has_engine(EG_DRUMLINE))
+        return;
     if (ui.pick_kit < NKITS) {
         kit_kname(ui.pick_kit, t);
         if (name_is(t, proj.trk[trk].name))

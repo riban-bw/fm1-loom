@@ -422,7 +422,7 @@ void project_random_sounds(uint32_t seed)
         rl = ROLES[t - 1];
         for (k = 0; k < NPRESETS; k++) {                 /* reservoir: one of the matching presets, evenly */
             int eg = preset_eng(k), role = preset_role(k);
-            if (eg == EG_SAMPLE || eg == EG_SLICE || eg == EG_TULLE || eg == EG_DRUMLINE ||
+            if (!synth_has_engine(eg) || eg == EG_SAMPLE || eg == EG_SLICE || eg == EG_TULLE || eg == EG_DRUMLINE ||
                 (role != rl[0] && role != rl[1] && role != rl[2]))
                 continue;
             n++;
@@ -486,6 +486,17 @@ static const uint8_t MS_DEF[NMS] = {64, 64, 64, 0, EF_OFF, 40, 64, 127, 100, 100
                                     0, 0, 0, 0, 0, MS_FILT_OFF, MS_FILT_OFF, MS_FILT_OFF, 0};
 _Static_assert(NMS == 25, "a new master value: its default here");
 int project_master_def(int m) { return m >= 0 && m < NMS ? MS_DEF[m] : 0; }
+static int default_engine(int want)
+{
+    static const uint8_t ALT[] = {EG_KNIT, EG_RAYON, EG_JACQUARD, EG_BELLOWS, EG_CANE, EG_VOILE, EG_LACE, EG_TARTAN,
+                                  EG_ACID, EG_GRAND};
+    if (synth_has_engine(want))
+        return want;
+    for (uint32_t i = 0; i < sizeof ALT; i++)
+        if (synth_has_engine(ALT[i]))
+            return ALT[i];
+    return EG_MIDI;
+}
 void project_defaults(void)
 {
     static const uint8_t ORDER[NTRK] = {EG_DRUMLINE, EG_KNIT, EG_RAYON, EG_JACQUARD, EG_KNIT, EG_BELLOWS, EG_CANE,
@@ -519,8 +530,9 @@ void project_defaults(void)
     proj.trk_sel = 0;
     for (t = 0; t < NTRK; t++) {
         trk_t *tr = &proj.trk[t];
-        sound_default(tr->par, ORDER[t]);
-        if (ORDER[t] == EG_DRUMLINE) {
+        const int eg = default_engine(ORDER[t]);
+        sound_default(tr->par, eg);
+        if (eg == EG_DRUMLINE) {
             for (k = 0; k < DL_NSOUND; k++) {
                 int j;
                 for (j = 0; j < DP_N; j++)
@@ -531,14 +543,14 @@ void project_defaults(void)
             tr->par[TP_S] = 0;
             tr->par[TP_R] = 64;
             set_name(tr, T(kit));
-        } else if (t == 1) {
+        } else if (t == 1 && eg == EG_KNIT) {
             apply_preset(tr, preset_named(EG_KNIT, "sub"));     /* knit's round sub under everything */
         } else {
-            apply_preset(tr, preset_first(ORDER[t]));
+            apply_preset(tr, preset_first(eg));
         }
         if (!tr->name[0])
-            set_name(tr, nm_at(EG_NAME, ORDER[t]));
-        tr->par[TP_ENGINE] = ORDER[t];                    /* (a preset carries its engine; the kit keeps its own) */
+            set_name(tr, nm_at(EG_NAME, eg));
+        tr->par[TP_ENGINE] = (uint8_t)eg;                    /* (a preset carries its engine; the kit keeps its own) */
         tr->par[TP_BRAIN] = t ? 1 : 0;                    /* the melodic tracks follow the brain from the start
                                                            * (the notebook: "several tracks are routed by default") */
         tr->par[TP_CHAN] = 1;                             /* MIDI OUT on: track N's notes on channel N

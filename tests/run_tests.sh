@@ -102,9 +102,9 @@ if [ -f $B/loom.fwsc ]; then
     run ota-entry sh -c "$CC -w -o $OUT/ota_test base/tests/ota_test.c && $OUT/ota_test $B/loom.fwsc"
     run update-loader sh -c "head -c 200000 $B/loom.bin > $OUT/old_app.bin && \
         $PY base/tools/fm1pkg_make.py $OUT/old_app.bin $B/loader/ota.bin $OUT/old.fwsc >/dev/null && \
-        sed -e '/app area == the new/s/0x93000/FL_APP_END/' -e '/off + n > 0x93000u/s/0x93000u/FL_APP_END/' \
+        sed -f tests/host/ldr_plugins.sed \
             base/tests/ldr_test.c > $OUT/ldr_test.c && \
-        $CC -w -iquote base/tests -DFL_APP_END=${APP_HI}u -o $OUT/ldr_test $OUT/ldr_test.c && \
+        $CC -w -iquote base/tests -iquote tests/host -DFL_APP_END=${APP_HI}u -o $OUT/ldr_test $OUT/ldr_test.c && \
         $OUT/ldr_test $OUT/old.fwsc $B/loom.fwsc"
 else
     echo "  skip update path (no $B/loom.fwsc: ./build.sh)"

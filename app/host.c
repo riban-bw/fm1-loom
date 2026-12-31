@@ -2148,7 +2148,9 @@ static int song_cmd(const char *cmd)
     char buf[512], *w[80];
     int n = words(buf, w, 80), t, k;
     host_env();
-    if (!strcmp(cmd, "knob")) {                     /* knob T PARAM VALUE (a name of words: "filter free") */
+    if (!strcmp(cmd, "plugins") && n > 1) {
+        synth_plugins = (uint32_t)strtoul(w[1], 0, 0);
+    } else if (!strcmp(cmd, "knob")) {                     /* knob T PARAM VALUE (a name of words: "filter free") */
         static char val[80];
         if (n < 4)
             host_die("knob T PARAM VALUE", "");

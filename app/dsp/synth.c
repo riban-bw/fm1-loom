@@ -7888,3 +7888,16 @@ int preset_first(int engine)
         first += PRESET_ENG_N[e];
     return first;
 }
+int preset_next(int k, int d)
+{
+    for (int i = 0; i < NPRESETS_N; i++) {
+        k = (k + d + NPRESETS_N) % NPRESETS_N;
+        if (synth_has_engine(preset_eng(k)))
+            return k;
+    }
+    return -1;
+}
+int preset_offer(int k)
+{
+    return (unsigned)k < (unsigned)NPRESETS_N && synth_has_engine(preset_eng(k)) ? k : preset_next(k, 1);
+}

@@ -67,5 +67,21 @@ int main(void)
         }
         printf("%-9s %s (all installed: %.3g)\n", EG_NAME[e], bad ? "?" : "ok", (double)all);
     }
+    for (int m = 0; m < 2 * NPLUG; m++) {
+        synth_plugins = m < NPLUG ? ~(1u << m) : 1u << (m - NPLUG);
+        int want = 0, seen = 0, k = -1;
+        for (int i = 0; i < NPRESETS; i++)
+            want += synth_has_engine(preset_eng(i));
+        for (int i = 0; i < want; i++) {
+            k = preset_next(k < 0 ? NPRESETS - 1 : k, 1);
+            seen += k >= 0 && synth_has_engine(preset_eng(k));
+        }
+        if (seen != want || (want && preset_next(k, 1) != preset_offer(0)) ||
+            (!want && (preset_next(0, 1) >= 0 || preset_offer(0) >= 0))) {
+            printf("FAIL presets offered, plugins %#x\n", (unsigned)synth_plugins);
+            bad = 1;
+        }
+    }
+    printf("presets   %s\n", bad ? "?" : "ok");
     return bad;
 }

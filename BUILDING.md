@@ -126,25 +126,34 @@ the two windows.
 
 ## Engine plugins
 
-The standard firmware (`./build.sh`) ships its engines as plugins, loaded onto the FM-1 over USB without reflashing.
-MIDI and multi stay built in. The simulator, the browser emulator and the card build have every engine built in.
+The standard firmware (`./build.sh`) has its engines as plugins, which can be installed and uninstalled over USB
+without reflashing. MIDI and multi stay built in. The simulator, the browser emulator and the card build have every
+engine built in.
+
+The firmware package carries the plugins too, so flashing it installs them: by default all of them. `app/plugins.list`
+says which (one name a line), and `LOOM_PLUGIN_LIST` overrides it for one build:
 
 ```
-python3 base/tools/fm1_install.py app/build/loom.fwsc   # the firmware first
-python3 tools/loom_plugins.py install all               # then the engines
+./build.sh                                        # the list in app/plugins.list
+LOOM_PLUGIN_LIST="knit grand acid kit" ./build.sh # these only
+LOOM_PLUGIN_LIST=none ./build.sh                  # none
+python3 base/tools/fm1_install.py app/build/loom.fwsc
 python3 tools/loom_plugins.py list
-python3 tools/loom_plugins.py install grand acid
+python3 tools/loom_plugins.py install rayon
 python3 tools/loom_plugins.py uninstall tartan
 ```
 
 Plugins: knit, rayon, jacquard, bellows, braids (cane, voile), sample (sample, slice), tulle, lace, grand, tartan,
 acid, kit (drumline, d909, digisophie).
 
-- A new FM-1 install has no engines until you install them. A track whose engine is not installed is silent.
+- An engine that is not installed is not offered: not in the engine list, its presets and (without the drumline) the
+  kits are left out, and a new project and random sounds keep to the installed ones. A saved project's track on a
+  missing engine keeps its settings and is silent.
+- Flashing a firmware package sets the plugins to its list: one installed by hand and not listed is erased, one
+  uninstalled by hand and listed comes back.
 - An install takes effect after the FM-1 is switched off and on. An uninstall stops the engine at once.
-- `app/build/loom.plugins` only works with the firmware from the same build. After a firmware update, install the
-  plugins again.
-- The web installer does not install plugins.
+- `app/build/loom.plugins` only works with the firmware from the same build.
+- The web installer flashes the listed plugins with the firmware; it cannot install or uninstall single ones.
 
 The plugins live in flash from `LOOM_APP_END` (0x7A000) to 0x97000, one slot of whole 4 KB sectors each, so the user
 sample bank keeps all 200 KB. This ends the app area below the 0x93000 that fm1-base supports

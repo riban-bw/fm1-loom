@@ -137,7 +137,9 @@ void tartan_voices(const uint8_t *par, float *semis, float *lvl, float *pan);   
 #define NVOILE 4
 #define CN_SLOTS 5                                   /* (4 until 2026-11-27: three lace tracks stole a note a step) */
 #define CN_LEN 1536
-int synth_has_engine(int e);
+int synth_has_engine(int e);          /* 0: engine e's plugin is not installed (dsp/plug.h) */
+int preset_next(int k, int d);        /* the next factory preset of an installed engine; -1 none */
+int preset_offer(int k);              /* k when its engine is installed, else the next such */
 static inline int eg_synth(int e) { return e >= 0 && e < NENGINE && e != EG_DRUMLINE && e != EG_MIDI; }   /* a voice
                                                                                                          * engine */
 enum { SM_ONESHOT, SM_LOOP, SM_REVERSE, SM_PINGPONG, NSM };   /* the sample engine's modes (TP_E4) */

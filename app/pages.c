@@ -4751,11 +4751,15 @@ static void list_sound(int trk)
             s_cat(t, T(custom));
         else
             kit_label(ui.pick_kit, t);
-        list_pick(A_KIT, t);
+        const int kits = synth_has_engine(EG_DRUMLINE);
+        if (kits)
+            list_pick(A_KIT, t);
         list_pick(A_ENGINE, nm_at(EG_NAME, ui.pick_engine % NENGINE));
         kit_label(NFKITS + ui.pick_kslot % NUSER_KITS, t);
-        list_pick(A_SAVE_KIT, t);
-        list_add_b(S_RANDOMIZE_KIT, 0, LK_ACTION, A_SCRAMBLE);
+        if (kits) {
+            list_pick(A_SAVE_KIT, t);
+            list_add_b(S_RANDOMIZE_KIT, 0, LK_ACTION, A_SCRAMBLE);
+        }
         list_add_b(ACTION_NAME_OFF[A_COPY_KEY], 0, LK_ACTION, A_COPY_SOUND);   /* (A_COPY_KEY's name is COPY KIT: a
                                                     * kit's COPY SOUND, all eleven; the drum's own is COPY SOUND) */
         list_paste_sound(paste, sc, ACTION_NAME_OFF[A_PASTE_KEY]);   /* (PASTE KIT) */
@@ -4769,8 +4773,10 @@ static void list_sound(int trk)
     } else if (!is_aux(trk)) {
         list_head(T(sound));                          /* (the engine first: it decides the presets, and a sample) */
         list_pick(A_ENGINE, nm_at(EG_NAME, ui.pick_engine % NENGINE));
-        if (NPRESETS > 0)
-            list_pick(A_PRESET, preset_nm(ui.pick_preset % NPRESETS));
+        if (preset_offer(ui.pick_preset) >= 0) {
+            ui.pick_preset = (uint16_t)preset_offer(ui.pick_preset);
+            list_pick(A_PRESET, preset_nm(ui.pick_preset));
+        }
         list_sample_row(trk);
         if (proj.trk[trk].par[TP_ENGINE] == EG_SLICE)   /* (one-shot or gated: synth.h TP_SLGATED) */
             list_pick(A_PLAYMODE, nm_at(PM_NAME, proj.trk[trk].par[TP_SLGATED] ? PM_GATED : PM_ONESHOT));
