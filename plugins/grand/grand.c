@@ -1,12 +1,12 @@
 /* SPDX-License-Identifier: MPL-2.0 */
-/* grand, a modal concert grand, as a LOOM-8 plugin (PLUGINS.md): tools/plugin_pack.py plugins/grand. The
- * simulator and the card build compile it in (app/dsp/synth.c).
+/* grand, a modal concert grand, as a LOOM-8 plugin (PLUGINS.md): tools/plugin_pack.py plugins/grand. It is
+ * not built into any firmware; the host tests compile it in (tests/host/synth_test.c, plugins_mute_test.c).
  * Reduced from Open Grand's "Lune Physical" model (MIT; calibration from the bitKlavier Grand, CC BY 4.0): GP_MODES
  * decaying sines a note (grand_tables.h, made by tools/gen_grand.py). */
 #include "loomplug.h"
 #include "grand_tables.h"
 #define GP_INV_SR (1.0f / LP_SR)
-/* grand (synth.h EG_GRAND). Each mode is a rotating phasor shrinking by r a sample: (re, im) turned by
+/* grand (engine 15: synth.h EG_PLUG0). Each mode is a rotating phasor shrinking by r a sample: (re, im) turned by
  * (c, s) = r (cos w, sin w), its output im. (Not lace's two-pole recursion: in float that mistunes the piano's
  * bass by tens of cents.) A strike adds each mode's level to its phasor, so the strings keep ringing under a repeated note. the state is the voice's.
  * scratch[0] a strike due, [1] samples since a strike from silence, [2] the modes sounding */

@@ -315,7 +315,7 @@ static void apply_preset(trk_t *t, int k)
     char b[TXT_MAX];
     const char *n;
     int i;
-    if (k < 0 || k >= NPRESETS)
+    if (k < 0 || k >= NPRESETS || !preset_here(k))
         return;
     preset_sound(t->par, k);
     n = txt(preset_nm(k), b);
@@ -331,7 +331,7 @@ static int preset_named(int engine, const char *word)   /* the engine's first pr
         char b[TXT_MAX];
         const char *n, *w;
         int j;
-        if (preset_eng(k) != engine)
+        if (preset_eng(k) != engine || !preset_here(k))
             continue;
         n = txt(preset_nm(k), b);
         for (j = 0; n[j]; j++) {
@@ -422,7 +422,7 @@ void project_random_sounds(uint32_t seed)
         rl = ROLES[t - 1];
         for (k = 0; k < NPRESETS; k++) {                 /* reservoir: one of the matching presets, evenly */
             int eg = preset_eng(k), role = preset_role(k);
-            if (!synth_has_engine(eg) || eg == EG_SAMPLE || eg == EG_SLICE || eg == EG_TULLE || eg == EG_DRUMLINE ||
+            if (!preset_here(k) || eg == EG_SAMPLE || eg == EG_SLICE || eg == EG_TULLE || eg == EG_DRUMLINE ||
                 (role != rl[0] && role != rl[1] && role != rl[2]))
                 continue;
             n++;
@@ -489,7 +489,7 @@ int project_master_def(int m) { return m >= 0 && m < NMS ? MS_DEF[m] : 0; }
 static int default_engine(int want)
 {
     static const uint8_t ALT[] = {EG_KNIT, EG_RAYON, EG_JACQUARD, EG_BELLOWS, EG_CANE, EG_VOILE, EG_LACE, EG_TARTAN,
-                                  EG_ACID, EG_GRAND};
+                                  EG_ACID};
     if (synth_has_engine(want))
         return want;
     for (uint32_t i = 0; i < sizeof ALT; i++)

@@ -7692,7 +7692,7 @@ static void draw_engine(int trk)
     case EG_TULLE: pic_tulle(p); break;
     case EG_CANE: pic_cane(p); break;
     case EG_LACE: pic_lace(p); break;
-    case EG_GRAND: case EG_GRAND + 1: case EG_GRAND + 2: case EG_GRAND + 3: pic_plugin(p, eg); break;
+    case EG_PLUG0: case EG_PLUG0 + 1: case EG_PLUG0 + 2: case EG_PLUG0 + 3: pic_plugin(p, eg); break;
     case EG_TARTAN: pic_tartan(p); break;
     case EG_VOILE: pic_voile(p); break;
     case EG_KNIT: pic_knit(p, ui.page == P_OSC2); break;

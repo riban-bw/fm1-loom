@@ -20,10 +20,17 @@ typedef struct {
     uint32_t sector;                  /* the flash offset it is linked for / LP_SECTOR */
     uint32_t len, crc;                /* of what follows the header */
     uint32_t desc;                    /* the address of its lp_desc_t */
-    uint32_t rsvd;
+    uint32_t presets;                 /* where its presets start, from the header's first byte (in len); 0: none */
     char name[16];
 } lp_hdr_t;
 _Static_assert(sizeof(lp_hdr_t) == LP_HDR, "the header");
+/* a plugin's presets (tools/plugin_pack.py writes them from the folder's presets.py, after the code): a byte, how
+ * many (1..LP_PRESETS), then each one: its role (a byte, synth.h RL_*), its name (1..11 characters and a 0), a byte,
+ * how many runs, and each run a parameter's number (2 bytes, low first: synth.h TP_*, saved in projects by number so
+ * they never move), how many values (a byte, 1 or more) and the values, for that parameter and the next ones. Only a
+ * track's sound counts (the parameters a factory preset sets); what is not given is the engine's new sound's
+ * (sound_default) */
+#define LP_PRESETS 8                  /* a plugin's presets at most */
 #define LP_SR 44100.0f
 #define LP_SUB 16                     /* run() is asked for at most this many samples */
 #define LP_STATE_BYTES 272u           /* a voice's state (float aligned) */
@@ -68,7 +75,7 @@ typedef struct {
 /* what a plugin is. abi, engine and name must stay first (tools/plugin_pack.py reads them) */
 typedef struct lp_desc {
     uint32_t abi;                     /* LP_ABI */
-    uint32_t engine;                  /* LP_ID_FIRST .. LP_ID_FIRST + LP_ENGINES - 1 (15..18); 15 is grand's */
+    uint32_t engine;                  /* LP_ID_FIRST .. LP_ID_FIRST + LP_ENGINES - 1 (15..18); 15 is plugins/grand's */
     char name[LP_NAME_LEN];
     const char *page;                 /* the second page's name; 0: no second page */
     lp_knob_t knob[4], xknob[4];
@@ -93,7 +100,7 @@ LP_INLINE uint32_t lp_rand(uint32_t *s)
     return x;
 }
 
-/* a plugin's source defines its lp_desc_t as LP_SYMBOL (the simulator, which builds some in, renames it) */
+/* a plugin's source defines its lp_desc_t as LP_SYMBOL (a host test that builds one in renames it) */
 #ifndef LP_SYMBOL
 #define LP_SYMBOL lp_plugin
 #endif

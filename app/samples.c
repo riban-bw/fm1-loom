@@ -335,7 +335,7 @@ static int smp_frame(const uint8_t *p, uint32_t n)
         uint32_t t = na ? a[0] : 0u, k = na > 2u ? (uint32_t)a[1] | (uint32_t)a[2] << 7 : 0x3FFFu;
         rp_byte(t);
         rp_num((uint32_t)NPRESETS, 2);
-        if (t >= NTRK || k >= (uint32_t)NPRESETS) {
+        if (t >= NTRK || k >= (uint32_t)NPRESETS || !preset_here((int)k)) {
             rp_byte(127);
             rp_byte(0);
             break;

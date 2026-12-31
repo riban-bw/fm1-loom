@@ -486,10 +486,11 @@ static const char *preset_name(int i, char *t)
         return t;
     }
 }
-static int preset_engine(int i)                  /* a preset's engine (a user slot never saved: -1) */
+static int preset_engine(int i)                  /* a preset's engine (a user slot never saved, a plugin's slot
+                                                  * with none: -1) */
 {
     if (i < NPRESETS)
-        return preset_eng(i);
+        return preset_here(i) || i < NPRESETS - LP_ENGINES * LP_PRESETS ? preset_eng(i) : -1;
     i -= NPRESETS;
     return user_name[i][0] ? user_engine[i] : -1;
 }
@@ -5036,7 +5037,7 @@ static void list_back(void)
  * synth.h's enum), its place in the picker is here (a new one before midi) */
 static const uint8_t EG_ORDER[NENGINE] = {EG_KNIT, EG_RAYON, EG_JACQUARD, EG_BELLOWS, EG_TARTAN, EG_CANE,
                                           EG_LACE, EG_VOILE, EG_SAMPLE, EG_SLICE, EG_TULLE, EG_MULTI, EG_DRUMLINE,
-                                          EG_ACID, EG_GRAND, EG_GRAND + 1, EG_GRAND + 2, EG_GRAND + 3, EG_MIDI};
+                                          EG_ACID, EG_PLUG0, EG_PLUG0 + 1, EG_PLUG0 + 2, EG_PLUG0 + 3, EG_MIDI};
 static int eg_offered(int e) { return (LOOM_CARD || e != EG_MULTI) && synth_has_engine(e); }
 static int eg_step(int e, int d)
 {

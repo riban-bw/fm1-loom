@@ -115,10 +115,17 @@ static void plug_boot(void)
     synth_plugins = plug_scan();
     lp_map();
     for (int i = 0; i < LP_ENGINES; i++)
-        if (lp_at[i] >= 0 && lp_check((uint32_t)lp_at[i], &h))
+        if (lp_at[i] >= 0 && lp_check((uint32_t)lp_at[i], &h)) {
+            const uint8_t *p = plat_data(LP_LO + (uint32_t)lp_at[i] * LP_SECTOR);
             synth_plugin_set(LP_ID_FIRST + i, (const lp_desc_t *)(uintptr_t)h.desc);
-        else
+            if (h.presets >= LP_HDR && h.presets < LP_HDR + h.len)   /* (its presets, after its code: loomplug.h) */
+                synth_plugin_presets_set(LP_ID_FIRST + i, p + h.presets, LP_HDR + h.len - h.presets);
+            else
+                synth_plugin_presets_set(LP_ID_FIRST + i, 0, 0);
+        } else {
             synth_plugin_set(LP_ID_FIRST + i, 0);
+            synth_plugin_presets_set(LP_ID_FIRST + i, 0, 0);
+        }
 }
 static int lp_erase_sectors(uint32_t s, uint32_t n)
 {
@@ -140,6 +147,7 @@ static int lp_erase(uint32_t s, uint32_t n)
         if (lp_at[h.engine - LP_ID_FIRST] == (int)s) {
             const uint32_t f = plat_lock();
             synth_plugin_set((int)h.engine, 0);
+            synth_plugin_presets_set((int)h.engine, 0, 0);
             plat_unlock(f);
         }
     } else if (lp_bits(s, n) & (lp_built | lp_used)) {

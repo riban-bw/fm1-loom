@@ -209,9 +209,12 @@ def main():
                 print(f"plugin   {n:9} {len(blob):6} B  at {off:#x} ({size // 1024} KB)")
             z.writestr("index.txt", "\n".join(lines) + "\n")
         print(f"plugins  {pack}  build {ident:08X}")
-        plugin_pack.pack(ROOT / "plugins" / "grand", build.OUT / "grand.lplug", check=False)
+        added = []
+        for d in sorted(p for p in (ROOT / "plugins").iterdir() if p.is_dir() and p.name != "template"):
+            added.append(build.OUT / f"{d.name}.lplug")   # (the added plugins: none is in the firmware, PLUGINS.md)
+            plugin_pack.pack(d, added[-1], check=False)
         web = build.OUT / "plugins.html"
-        web.write_text(plugins_page.page(pack), encoding="utf-8")
+        web.write_text(plugins_page.page(pack, added), encoding="utf-8")
         print(f"plugins  {web}  (open it in Chrome or Edge)")
         pre = build.OUT / "plugins-preinstall.bin"
         pre.write_bytes(region)

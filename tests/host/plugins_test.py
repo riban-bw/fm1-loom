@@ -42,6 +42,8 @@ static uint8_t flash[AREA];
 static const lp_desc_t *eng[LP_ENGINES];
 static void synth_plugin_set(int e, const lp_desc_t *d) { eng[e - LP_ID_FIRST] = d; }
 static const lp_desc_t *synth_plugin(int e) { return eng[e - LP_ID_FIRST]; }
+static const uint8_t *eng_ps[LP_ENGINES];
+static int synth_plugin_presets_set(int e, const uint8_t *ps, uint32_t len) { (void)len; eng_ps[e - LP_ID_FIRST] = ps; return 1; }
 #define PLUG_SLOT_OFF(k) ((uint32_t)(k) * SLOT)
 #define PLUG_SLOT_SIZE(k) SLOT
 volatile uint32_t synth_plugins;
@@ -243,8 +245,13 @@ def main():
                     out.writestr(f"{name}.bin", blob)
                 out.writestr("index.txt", "\n".join([f"build {BUILD:08X}"] + [f"{k} {n} {len(b)} {SLOT} {e}"
                                                     for k, n, b, e in plugs]) + "\n")
-            subprocess.run(["node", str(ROOT / "tests" / "host" / "plugins_web.mjs"), str(exe), str(z),
-                            lplug(Path(d) / "web.lplug", "grand", 15, 5000)], check=True)
+            web = lplug(Path(d) / "web.lplug", "grand", 15, 5000)
+            subprocess.run(["node", str(ROOT / "tests" / "host" / "plugins_web.mjs"), str(exe), str(z), web], check=True)
+            import base64
+            import plugins_page
+            html = plugins_page.page(z, [web])     # the page offers the added plugins it holds, an Install button each
+            assert "/*PLUGS*/" not in html and f'const PLUGS = ["{base64.b64encode(Path(web).read_bytes()).decode()}"];' in html
+            assert "const PLUGS = [];" in plugins_page.page(z), "none to offer"
         else:
             print("plugins-web: skipped (no node)")
     print("plugins: ok")

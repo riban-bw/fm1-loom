@@ -81,8 +81,8 @@ static inline float glide_to(float from, float to)
 NAMES(RL_NAME, NRL, "bass", "lead", "pad", "keys", "pluck", "bell", "stab", "strings", "brass", "voice",
                     "chord", "fx", "drum", "loop");
 NAMES(EG_NAME, NENGINE, "knit", "rayon", "jacquard", "bellows", "cane", "voile", "sample", "slice",
-                        "kit", "midi", "acid", "tulle", "lace", "tartan", "multi", "grand",
-                        "missing", "missing", "missing");
+                        "kit", "midi", "acid", "tulle", "lace", "tartan", "multi",
+                        "missing", "missing", "missing", "missing");
 NAMES(EG_KNOB, NENGINE * 4,
     "wave", "detune", "voices", "width",   "bright", "ratio", "edge", "tine",     "table", "scan", "bend", "ripple",
     "stops", "pedal", "rotor", "rate",     "model", "timbre", "color", "damp",    "model", "timbre", "color", "breath",
@@ -472,11 +472,6 @@ static inline float pf(const synth_t *s, int trk, int p, int dest, float off)
     return x;
 }
 
-#if !(defined(LOOM_PLUGINS) && LOOM_PLUGINS && !defined(PLAT_HOST))
-#undef LP_SYMBOL
-#define LP_SYMBOL grand_plugin                /* (grand compiled in: the simulator, the card build) */
-#include "../../plugins/grand/grand.c"
-#endif
 /* ----------------------------------------------------------- the engines --- */
 /* each: eng_prep() turns c.e[] / c.ek[] and c.freq into c.ex[] once a chunk (or after a steal);
  * eng_run() writes m <= SUB raw samples to xl (and xr when c.stereo); the amplitude of a cycle is
@@ -493,12 +488,12 @@ static const uint8_t EG_PLUG[NENGINE] = {
     [EG_DRUMLINE] = PL_KIT, [EG_MIDI] = NPLUG, [EG_ACID] = PL_ACID, [EG_TULLE] = PL_TULLE, [EG_LACE] = PL_LACE,
     [EG_TARTAN] = PL_TARTAN, [EG_MULTI] = NPLUG};
 /* the added plugins (loomplug.h), by engine number: the plugin build finds them in the flash
- * (plugins.c plug_boot), the others build grand in */
-_Static_assert(EG_GRAND == LP_ID_FIRST && NENGINE == LP_ID_FIRST + LP_ENGINES, "the added plugins' engine numbers");
+ * (plugins.c plug_boot); none is built in (a test sets its own: synth_plugin_set) */
+_Static_assert(EG_PLUG0 == LP_ID_FIRST && NENGINE == LP_ID_FIRST + LP_ENGINES, "the added plugins' engine numbers");
 #if defined(LOOM_PLUGINS) && LOOM_PLUGINS && !defined(PLAT_HOST)
 static const lp_desc_t *volatile lp_eng[LP_ENGINES] __attribute__((section(".spare")));   /* (outside the budget) */
 #else
-static const lp_desc_t *volatile lp_eng[LP_ENGINES] = {&grand_plugin};
+static const lp_desc_t *volatile lp_eng[LP_ENGINES];
 #endif
 static inline const lp_desc_t *lp_of(int e) { return e >= LP_ID_FIRST && e < NENGINE ? lp_eng[e - LP_ID_FIRST] : 0; }
 void synth_plugin_set(int e, const lp_desc_t *d)
@@ -7753,8 +7748,80 @@ int menv_def(int f) { return ME_P[f % ME_N].def; }
  * table by tools/gen_presets.py (app/fm1.toml gen; the host tests run it). Each engine's first preset is its sound in
  * a new project (and what choosing the engine loads) */
 #include "presets.h"
-const int NPRESETS = NPRESETS_N;
-const char *preset_nm(int k) { return nm_at(PRESET_NAME, k); }
+const int NPRESETS = NPRESETS_N + LP_ENGINES * LP_PRESETS;
+/* the added plugins' presets (loomplug.h), as plug_boot found them in the flash (a test: its own) */
+#if defined(LOOM_PLUGINS) && LOOM_PLUGINS && !defined(PLAT_HOST)
+static const uint8_t *volatile lp_ps[LP_ENGINES] __attribute__((section(".spare")));   /* (outside the budget) */
+static const uint8_t *lp_ps_end[LP_ENGINES] __attribute__((section(".spare")));
+#else
+static const uint8_t *volatile lp_ps[LP_ENGINES];
+static const uint8_t *lp_ps_end[LP_ENGINES];
+#endif
+static const uint8_t *lp_ps_skip(const uint8_t *p, const uint8_t *end)   /* past one preset; 0: not as the format says */
+{
+    int n, runs, len;
+    if (end - p < 3)
+        return 0;
+    p++;                                         /* (its role) */
+    for (n = 0; p < end && *p; p++, n++)
+        if (*p < 32 || *p > 126)
+            return 0;
+    if (p >= end - 1 || n < 1 || n > 11)
+        return 0;
+    runs = *++p, p++;
+    while (runs--) {
+        if (end - p < 3)
+            return 0;
+        int at = p[0] | p[1] << 8;
+        len = p[2], p += 3;
+        if (len < 1 || at + len > NTP || end - p < len)
+            return 0;
+        p += len;
+    }
+    return p;
+}
+int synth_plugin_presets_set(int e, const uint8_t *ps, uint32_t len)
+{
+    const uint8_t *p = ps, *end = ps + len;
+    if (e < LP_ID_FIRST || e >= NENGINE)
+        return 0;
+    if (ps) {
+        int n = len ? ps[0] : 0;
+        if (n < 1 || n > LP_PRESETS)
+            ps = 0;
+        for (p++; ps && n--;)
+            if (!(p = lp_ps_skip(p, end)))
+                ps = 0;
+    }
+    lp_ps[e - LP_ID_FIRST] = 0;                  /* (its end before it, as the render may read them) */
+    lp_ps_end[e - LP_ID_FIRST] = end;
+    lp_ps[e - LP_ID_FIRST] = ps;
+    return ps != 0;
+}
+static const uint8_t *lp_preset(int k)           /* an added plugin's preset k (its role byte); 0: none there */
+{
+    const uint8_t *p;
+    int j = (k - NPRESETS_N) / LP_PRESETS, i = (k - NPRESETS_N) % LP_PRESETS;
+    if (k < NPRESETS_N || k >= NPRESETS || !lp_eng[j] || !(p = lp_ps[j]) || i >= p[0])
+        return 0;
+    for (p++; i--;)
+        p = lp_ps_skip(p, lp_ps_end[j]);         /* (checked when it was set) */
+    return p;
+}
+int preset_here(int k)
+{
+    if ((unsigned)k >= (unsigned)NPRESETS)
+        return 0;
+    return k < NPRESETS_N ? synth_has_engine(preset_eng(k)) : lp_preset(k) != 0;
+}
+const char *preset_nm(int k)
+{
+    const uint8_t *p;
+    if (k < NPRESETS_N)
+        return nm_at(PRESET_NAME, k);
+    p = lp_preset(k);
+    return p ? (const char *)p + 1 : "";
+}
 
 const uint16_t PS_X[PS_N - NTP_SOUND] = {TP_O2FINE, TP_O2WAVE, TP_O2SHAPE, TP_KSYNC, TP_KSWEEP, TP_KCROSS, TP_KSUB,
                                          TP_ROPS, TP_RRATIO, TP_RDEPTH, TP_RFB, TP_KANALOG, TP_ITYPE, TP_I1, TP_I2,
@@ -7790,6 +7857,8 @@ static void ps_delta(uint32_t *pos, uint8_t *dst)
 }
 int preset_eng(int k)
 {
+    if (k >= NPRESETS_N && k < NPRESETS)
+        return LP_ID_FIRST + (k - NPRESETS_N) / LP_PRESETS;
     for (int e = 0; e < NENGINE; e++) {
         if (k < PRESET_ENG_N[e])
             return e;
@@ -7799,6 +7868,10 @@ int preset_eng(int k)
 }
 int preset_role(int k)
 {
+    if (k >= NPRESETS_N) {
+        const uint8_t *p = lp_preset(k);
+        return p && p[0] < NRL ? p[0] : 0;
+    }
     return (unsigned)k < (unsigned)NPRESETS_N ? (PRESET_ROLE[k >> 1] >> ((k & 1) << 2) & 15) : 0;
 }
 void preset_sound(uint8_t *par, int k)
@@ -7806,6 +7879,25 @@ void preset_sound(uint8_t *par, int k)
     uint8_t t[PS_N] = {0};
     uint32_t pos = 0;
     int e = 0, skip = 0;
+    if (k >= NPRESETS_N) {
+        const uint8_t *p = lp_preset(k);
+        uint8_t all[NTP];
+        int runs;
+        if (!p)
+            return;
+        sound_default(all, preset_eng(k));
+        for (p += 2; *p; p++)
+            ;
+        for (runs = *++p, p++; runs--; p += 3 + p[2])
+            for (int i = 0; i < p[2]; i++)
+                all[(p[0] | p[1] << 8) + i] = p[3 + i];
+        all[TP_ENGINE] = (uint8_t)preset_eng(k);
+        for (int i = 0; i < PS_N; i++) {         /* (the sound alone, as a factory preset's) */
+            const int at = i < NTP_SOUND ? i : PS_X[i - NTP_SOUND];
+            par[at] = all[at];
+        }
+        return;
+    }
     if ((unsigned)k >= (unsigned)NPRESETS_N)
         return;
     for (; e < NENGINE && k >= PRESET_ENG_N[e]; e++) {
@@ -7825,6 +7917,10 @@ void preset_sound(uint8_t *par, int k)
 }
 int preset_first(int engine)
 {
+    if (engine >= LP_ID_FIRST && engine < NENGINE) {
+        const int k = NPRESETS_N + (engine - LP_ID_FIRST) * LP_PRESETS;
+        return lp_preset(k) ? k : -1;
+    }
     if (engine < 0 || engine >= NENGINE || !PRESET_ENG_N[engine])
         return -1;
     int first = 0;
@@ -7834,14 +7930,14 @@ int preset_first(int engine)
 }
 int preset_next(int k, int d)
 {
-    for (int i = 0; i < NPRESETS_N; i++) {
-        k = (k + d + NPRESETS_N) % NPRESETS_N;
-        if (synth_has_engine(preset_eng(k)))
+    for (int i = 0; i < NPRESETS; i++) {
+        k = (k + d + NPRESETS) % NPRESETS;
+        if (preset_here(k))
             return k;
     }
     return -1;
 }
 int preset_offer(int k)
 {
-    return (unsigned)k < (unsigned)NPRESETS_N && synth_has_engine(preset_eng(k)) ? k : preset_next(k, 1);
+    return preset_here(k) ? k : preset_next(k, 1);
 }

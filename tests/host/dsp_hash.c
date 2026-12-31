@@ -161,6 +161,8 @@ static void synth_cases(void)
     for (k = 0; k < NPRESETS; k++) {   /* (by name, beside the next engine's first preset: a preset added keeps the
                                         * others' fingerprints) */
         int t, e = preset_eng(k), j = -1;
+        if (!preset_here(k))                     /* (an added plugin's slot: none here) */
+            continue;
         for (t = 1; t <= NENGINE && j < 0; t++)
             j = preset_first((e + t) % NENGINE);
         for (t = 0; t < NTRK; t++)

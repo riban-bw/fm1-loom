@@ -128,7 +128,7 @@ the two windows.
 
 The standard firmware (`./build.sh`) has its engines as plugins, which can be installed and uninstalled over USB
 without reflashing. MIDI and multi stay built in. The simulator, the browser emulator and the card build have every
-engine built in.
+engine built in but the added plugins (grand), which none has.
 
 To add or remove them from a browser, open `app/build/plugins.html` (each build writes it, its plugin pack inside) in
 Chrome or Edge with the FM-1 on USB, and press Connect. It works as a file, with no server. The published site has the
@@ -153,8 +153,10 @@ python3 tools/loom_plugins.py uninstall tartan
 Plugins: knit, rayon, jacquard, bellows, braids (cane, voile), sample (sample, slice), tulle, lace, tartan,
 acid, kit (drumline, d909, digisophie).
 
-Grand is not one of them: it is a plugin of its own file, `app/build/grand.lplug`, which you add from the plugins page
-or with `tools/loom_plugins.py install app/build/grand.lplug`. How to write your own: [PLUGINS.md](PLUGINS.md).
+Grand is not one of them, and no firmware build (the card build and the simulator included) has it built in: it is
+an added plugin, `plugins/grand`, packed to `app/build/grand.lplug` (every folder of `plugins/` but the template is).
+The plugins page offers each of them with an Install button, or use `tools/loom_plugins.py install app/build/grand.lplug`.
+Its presets (`plugins/grand/presets.py`) are in the file and appear among the presets once it is installed. How to write your own: [PLUGINS.md](PLUGINS.md).
 
 - An engine that is not installed is not offered: not in the engine list, its presets and (without the drumline) the
   kits are left out, and a new project and random sounds keep to the installed ones. A saved project's track on a

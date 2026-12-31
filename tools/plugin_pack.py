@@ -4,7 +4,7 @@
 
   tools/plugin_pack.py plugins/NAME [-o FILE] [--wav FILE] [--no-check]
 
-The folder holds NAME.c. The file goes to app/build/NAME.lplug unless -o says otherwise. --wav keeps the notes
+The folder holds NAME.c, and its presets in presets.py if it has any (tools/plugin_presets.py). The file goes to app/build/NAME.lplug unless -o says otherwise. --wav keeps the notes
 it was tried with, to listen to. It needs fm1-base's open toolchain (as ./build.sh); the try needs a C compiler."""
 import argparse
 import array
@@ -22,6 +22,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "base" / "tools"))
 import build  # noqa: E402
+sys.path.insert(0, str(ROOT / "tools"))
+import plugin_presets  # noqa: E402
 
 ABI, MAGIC, HDR, SECTOR, ID_FIRST, ENGINES, NAME_LEN = 1, 0x31584C4C, 48, 0x1000, 15, 4, 12
 AREA_LO, AREA_HI = 0x70000, 0x97000
@@ -63,8 +65,8 @@ def try_it(src, wav):
                 w.writeframes(pcm.tobytes())
 
 
-def link(obj, tmp, off):
-    """-> the image (header and body) linked for flash offset off"""
+def link(obj, tmp, off, presets=b""):
+    """-> the image (header and body) linked for flash offset off, the presets (loomplug.h) after its code"""
     ld, elf, out = tmp / "p.ld", tmp / "p.elf", tmp / "p.bin"
     ld.write_text(f"""SECTIONS {{
     .img {xip(off) + HDR:#x} : {{ *(.text .text.*) *(.rodata .rodata.*) }}
@@ -89,7 +91,9 @@ def link(obj, tmp, off):
         raise SystemExit(f"plugin: .engine {engine}: {ID_FIRST}..{ID_FIRST + ENGINES - 1}")
     if not 1 <= len(name) < NAME_LEN or not all(33 <= c < 127 or c == 32 for c in name):
         raise SystemExit(f"plugin: .name: 1..{NAME_LEN - 1} plain characters")
-    head = struct.pack("<8I16s", MAGIC, ABI, engine, off // SECTOR, len(body), zlib.crc32(body), desc, 0, name)
+    at = HDR + len(body) if presets else 0
+    body += presets
+    head = struct.pack("<8I16s", MAGIC, ABI, engine, off // SECTOR, len(body), zlib.crc32(body), desc, at, name)
     blob = head + body
     if any(blob[s + 0xF06:s + 0xF08] == b"AT" for s in range(0, len(blob), SECTOR)):
         raise SystemExit("plugin: it holds an update record's mark at 0xF06 of a sector: change its code a little")
@@ -105,6 +109,7 @@ def pack(folder, out=None, wav=None, check=True):
         try_it(src, wav)
     out = Path(out) if out else ROOT / "app" / "build" / f"{folder.name}.lplug"
     out.parent.mkdir(parents=True, exist_ok=True)
+    presets = plugin_presets.blob(folder)
     with tempfile.TemporaryDirectory() as d:
         tmp = Path(d)
         obj = tmp / "p.o"
@@ -113,18 +118,19 @@ def pack(folder, out=None, wav=None, check=True):
              f"-I{ROOT / 'app' / 'dsp'}", f"-I{ROOT / 'base' / 'include'}", "-c", src, "-o", obj)
         images, engine, name = [], None, None
         first = AREA_LO // SECTOR
-        size = len(link(obj, tmp, AREA_LO)[0])
+        size = len(link(obj, tmp, AREA_LO, presets)[0])
         sectors = (size + SECTOR - 1) // SECTOR
         for s in range(first, AREA_HI // SECTOR - sectors + 1):
-            blob, engine, name = link(obj, tmp, s * SECTOR)
+            blob, engine, name = link(obj, tmp, s * SECTOR, presets)
             if len(blob) != size:
                 raise SystemExit("plugin: its size depends on where it is linked")
             images.append(blob)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("index.txt", f"lplug 1\nabi {ABI}\nengine {engine}\nname {name}\nsize {size}\n"
-                                f"sectors {first} {len(images)}\n")
+                                f"sectors {first} {len(images)}\npresets {presets[0] if presets else 0}\n")
         z.writestr("images.bin", b"".join(images))
-    print(f"plugin   {out}  {name}: engine {engine}, {size} B ({sectors * SECTOR // 1024} KB of flash)")
+    print(f"plugin   {out}  {name}: engine {engine}, {size} B ({sectors * SECTOR // 1024} KB of flash), "
+          f"{presets[0] if presets else 0} presets")
     return out
 
 

@@ -1,8 +1,9 @@
 <!doctype html>
 <!-- SPDX-License-Identifier: MPL-2.0
      LOOM-8's plugins page: install and remove the engine plugins on the FM-1 (Chrome or Edge, Web MIDI).
-     tools/plugins_page.py inlines fm1ports.js, loom_samples.js and plugins.js at LIB and the build's plugin
-     pack at PACK, so the page works on its own, from a web server or opened as a file -->
+     tools/plugins_page.py inlines fm1ports.js, loom_samples.js and plugins.js at LIB, the build's plugin
+     pack at PACK and its added plugins (.lplug: plugins/, grand) at PLUGS, so the page works on its own, from a web
+     server or opened as a file -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -56,9 +57,10 @@
   <progress id="progress" max="1" value="0" hidden aria-label="Progress"></progress>
   <ul id="list"></ul>
   <h2>Added plugins</h2>
-  <p>Engines built on their own, a file each, such as <a href="grand.lplug" download>grand.lplug</a>, the grand piano. They work with any
-    firmware that has the same plugin interface. A plugin is a program that runs on your FM-1: add only ones you
-    trust.</p>
+  <p>Engines built on their own, a file each, such as grand, the grand piano. They are not part of the firmware: install
+    the ones you want. They work with any firmware that has the same plugin interface. A plugin is a program that runs
+    on your FM-1: add only ones you trust.</p>
+  <ul id="offered"></ul>
   <ul id="added"></ul>
   <div class="bar">
     <label>Add a plugin file (.lplug): <input type="file" id="plugfile" accept=".lplug" disabled></label>
@@ -72,6 +74,8 @@
 <script type="module">
 /*LIB*/
 const PACK = /*PACK*/null;
+const PLUGS = /*PLUGS*/[];
+let offered = [];
 const $ = (id) => document.getElementById(id);
 let link = null, pack = null, info = null, extra = null, busy = false;
 
@@ -110,6 +114,22 @@ function render() {
 }
 
 function renderAdded() {
+  $("offered").textContent = "";
+  for (const p of offered) {
+    if (extra && extra.plugs.some((q) => q.name === p.name)) continue;   // (installed: in the list below)
+    const li = document.createElement("li");
+    const span = (cls, text) => Object.assign(document.createElement("span"), { className: cls, textContent: text });
+    const b = Object.assign(document.createElement("button"), { textContent: "Install", disabled: busy || !extra });
+    b.setAttribute("aria-label", `Install ${p.name}`);
+    b.onclick = () => work(() => addOne(p));
+    const file = Object.assign(document.createElement("a"), { textContent: `${p.name}.lplug`, download: `${p.name}.lplug`,
+      href: URL.createObjectURL(new Blob([p.bytes])) });
+    const facts = span("facts", `engine ${p.engine} · ${Math.ceil(p.size / 4096) * 4} KB · ` +
+                       (p.presets ? `${p.presets} preset${p.presets > 1 ? "s" : ""} · ` : ""));
+    facts.append(file);
+    li.append(span("name", p.name), facts, span("state", extra ? "Not installed" : ""), b);
+    $("offered").append(li);
+  }
   $("added").textContent = "";
   for (const p of extra ? extra.plugs : []) {
     const li = document.createElement("li");
@@ -131,8 +151,9 @@ function renderAdded() {
   $("plugfile").disabled = busy || !extra;
 }
 
-async function add(file) {
-  const plug = await readPlug(new Uint8Array(await file.arrayBuffer()));
+async function add(file) { await addOne(await readPlug(new Uint8Array(await file.arrayBuffer()))); }
+
+async function addOne(plug) {
   const bar = $("progress");
   bar.hidden = false;
   say(`Installing ${plug.name}…`);
@@ -210,7 +231,14 @@ $("packfile").onchange = (e) => {
   const f = e.target.files[0];
   if (f) work(async () => load(new Uint8Array(await f.arrayBuffer())));
 };
-work(async () => { if (PACK) await load(Uint8Array.from(atob(PACK), (c) => c.charCodeAt(0))); });
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+work(async () => {
+  for (const s of PLUGS) {
+    const bytes = unb64(s);
+    offered.push({ ...(await readPlug(bytes)), bytes });
+  }
+  if (PACK) await load(unb64(PACK));
+});
 </script>
 </body>
 </html>

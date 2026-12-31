@@ -5,6 +5,9 @@
 #include <string.h>
 #include "synth.h"
 #include "breaks.h"
+#undef LP_SYMBOL
+#define LP_SYMBOL grand_plugin                 /* an added plugin (plugins/grand), built into the test */
+#include "../../plugins/grand/grand.c"
 
 #define N 256
 static uint8_t par[NTRK + 1][NTP];
@@ -24,13 +27,11 @@ static float render(int blocks)
     }
     return e;
 }
+#define NAME(e) ((e) >= LP_ID_FIRST ? grand_plugin.name : EG_NAME[e])
 static void set_plugins(uint32_t mask)
 {
-    static const lp_desc_t *grand;
-    if (!grand)
-        grand = synth_plugin(EG_GRAND);
     synth_plugins = mask;
-    synth_plugin_set(EG_GRAND, mask >> NPLUG & 1u ? grand : 0);
+    synth_plugin_set(EG_PLUG0, mask >> NPLUG & 1u ? &grand_plugin : 0);
 }
 static void start(int engine)
 {
@@ -60,7 +61,7 @@ int main(void)
             start(e);
             without = render(20);
             if (here ? !(without > 0.0f) : without != 0.0f) {
-                printf("FAIL %s without plugin %d: energy %g\n", EG_NAME[e], k, (double)without);
+                printf("FAIL %s without plugin %d: energy %g\n", NAME(e), k, (double)without);
                 bad = 1;
             }
         }
@@ -70,19 +71,19 @@ int main(void)
         set_plugins(0u);
         render(1);
         if (render(4) != 0.0f && synth_voice_cost(S, 0) >= 0 && render(200) != 0.0f) {
-            printf("FAIL %s: still sounding after its uninstall\n", EG_NAME[e]);
+            printf("FAIL %s: still sounding after its uninstall\n", NAME(e));
             bad = 1;
         }
-        printf("%-9s %s (all installed: %.3g)\n", EG_NAME[e], bad ? "?" : "ok", (double)all);
+        printf("%-9s %s (all installed: %.3g)\n", NAME(e), bad ? "?" : "ok", (double)all);
     }
     for (int m = 0; m < 2 * (NPLUG + 1); m++) {
         set_plugins(m <= NPLUG ? ~(1u << m) : 1u << (m - NPLUG - 1));
         int want = 0, seen = 0, k = -1;
         for (int i = 0; i < NPRESETS; i++)
-            want += synth_has_engine(preset_eng(i));
+            want += preset_here(i);
         for (int i = 0; i < want; i++) {
             k = preset_next(k < 0 ? NPRESETS - 1 : k, 1);
-            seen += k >= 0 && synth_has_engine(preset_eng(k));
+            seen += k >= 0 && preset_here(k);
         }
         if (seen != want || (want && preset_next(k, 1) != preset_offer(0)) ||
             (!want && (preset_next(0, 1) >= 0 || preset_offer(0) >= 0))) {

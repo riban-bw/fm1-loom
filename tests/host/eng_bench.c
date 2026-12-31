@@ -108,7 +108,7 @@ int main(int argc, char **argv)
         int n = 0;
         for (k = 0; k < NPRESETS; k++) {
             double fi, fn, ei, en;
-            if (preset_eng(k) != engines[a])
+            if (preset_eng(k) != engines[a] || !preset_here(k))
                 continue;
             full(k, &fi, &fn);
             alone(&ei, &en);

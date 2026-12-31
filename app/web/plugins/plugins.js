@@ -76,7 +76,7 @@ export const removePlugin = (link, p) => ask(link, PL_ERASE, [p.k], 10000, `${p.
 
 // ---- plugins built on their own (.lplug, PLUGINS.md): they need no pack, only the same plugin interface
 
-// a .lplug file -> { abi, engine, name, size, first, images }
+// a .lplug file -> { abi, engine, name, size, first, images, presets (how many it brings) }
 export async function readPlug(bytes) {
   const files = await unzip(bytes);
   const text = files.has("index.txt") ? new TextDecoder().decode(files.get("index.txt")) : "";
@@ -84,7 +84,7 @@ export async function readPlug(bytes) {
   const blob = files.get("images.bin");
   const size = Number(f.size), [first, count] = (f.sectors || "").split(" ").map(Number);
   if (f.lplug !== "1" || !blob || blob.length !== size * count) throw new Error("not a plugin file (.lplug)");
-  return { abi: Number(f.abi), engine: Number(f.engine), name: f.name, size, first,
+  return { abi: Number(f.abi), engine: Number(f.engine), name: f.name, size, first, presets: Number(f.presets || 0),
     images: Array.from({ length: count }, (_, i) => blob.subarray(i * size, (i + 1) * size)) };
 }
 

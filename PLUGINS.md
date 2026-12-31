@@ -24,7 +24,7 @@ defaults, all at 0 and all at full. It stops on silence, a value that is not a n
 `--wav` saves the default notes so you can listen. Then it builds `app/build/mysynth.lplug`.
 
 To install, use the command above, or the plugins page (`app/build/plugins.html`, or `plugins/` on the site) under
-Added plugins. Then switch the FM-1 off and on. To remove it: `loom_plugins.py uninstall mysynth`, or Remove on the
+Added plugins: a plugin folder in `plugins/` gets an Install button there of its own; any other `.lplug` can be chosen as a file. Then switch the FM-1 off and on. To remove it: `loom_plugins.py uninstall mysynth`, or Remove on the
 page. It stops at once.
 
 ## The source
@@ -66,6 +66,21 @@ At most five voices of added plugins and lace together sound at once: they share
 two colours (`LP_NOW`, `LP_DIM`), on an area 240 wide and `p->height` high. `p` has the knobs, the level and a frame
 count for movement.
 
+## Presets
+
+A plugin can bring up to 8 presets. Put them in `presets.py` beside the source, written as the factory presets are
+(`tools/presets/lib.py` says how), the engine by the plugin's name and its knobs by the names in `.knob`:
+
+```
+from lib import P
+P("grand hall", "pad", "grand", knobs=dict(bright=58, damp=40, hardness=60, width=100), volume=104,
+  amp=(0, 64, 127, 90), sends=(0, 30), x=(6, 64, 64, 40))
+```
+
+`plugin_pack.py` packs them into the file after the code (`tools/plugin_presets.py`; the layout is in `loomplug.h`). Once
+the plugin is installed they come after the factory presets, by role as theirs do, and the first is the engine's
+sound when it is chosen. Each preset is a whole sound (about 100 bytes): count them in the plugin's size.
+
 ## Rules
 
 - **No RAM of your own.** No writable `static` or global variables: use `state` and `scratch`. `const` tables are fine.
@@ -79,7 +94,8 @@ count for movement.
 ## Space
 
 Added plugins go into free sectors between the firmware and the sample bank; the sample bank keeps its 200 KB. With
-all the firmware's own plugins installed there are 12 KB free: enough for grand (8 KB) and one small plugin (4 KB).
+all the firmware's own plugins installed there are 12 KB free: enough for grand (12 KB with its presets), or three
+small plugins (4 KB each).
 Uninstalling a firmware plugin frees more: kit is 36 KB. A firmware plugin cannot be installed again while an added one
 is in its space.
 
@@ -94,5 +110,6 @@ still be removed with the plugins page or `loom_plugins.py uninstall`.
 ## Changing the interface
 
 Anything a built plugin depends on is part of the interface: the structs and constants in `loomplug.h`, what the
-firmware does with them, and the flash header. Change one and raise `LP_ABI` (and `ABI` in `tools/plugin_pack.py`);
+firmware does with them, the flash header and the presets' layout (the parameters' numbers in it are synth.h's `TP_*`,
+which projects save by number too, so they never move). Change one and raise `LP_ABI` (and `ABI` in `tools/plugin_pack.py`);
 every plugin must then be built again.

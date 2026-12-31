@@ -2148,12 +2148,8 @@ static int song_cmd(const char *cmd)
     char buf[512], *w[80];
     int n = words(buf, w, 80), t, k;
     host_env();
-    if (!strcmp(cmd, "plugins") && n > 1) {
-        static const lp_desc_t *grand;
-        if (!grand)
-            grand = synth_plugin(EG_GRAND);
+    if (!strcmp(cmd, "plugins") && n > 1) {              /* (the firmware's plugins; the simulator has no added ones) */
         synth_plugins = (uint32_t)strtoul(w[1], 0, 0);
-        synth_plugin_set(EG_GRAND, synth_plugins >> NPLUG & 1u ? grand : 0);
     } else if (!strcmp(cmd, "knob")) {                     /* knob T PARAM VALUE (a name of words: "filter free") */
         static char val[80];
         if (n < 4)

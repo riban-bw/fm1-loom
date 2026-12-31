@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: MPL-2.0
-# grand's presets: the modal concert grand (synth.h EG_GRAND). knobs: bright, damp (64: the model's ring), hardness
+# grand's presets (tools/plugin_presets.py packs them into grand.lplug; recipes as tools/presets/lib.py says). knobs:
+# bright, damp (64: the model's ring), hardness
 # (the hammer), width. x = (detune, stretch, body, vel): honky-tonk, the upper partials (64: the model's), the
 # fundamental, velocity to brightness. At most five grand and lace voices sound at once (lace's slots).
 from lib import P
 
-# Its sound in a new project
+# The first: its sound when the engine is chosen
 P("grand hall", "pad", "grand", knobs=dict(bright=58, damp=40, hardness=60, width=100), volume=104,
   amp=(0, 64, 127, 90), sends=(0, 30), x=(6, 64, 64, 40), genres=("lofi", "synthpop"))
 P("cp upright", "keys", "grand", knobs=dict(bright=64, damp=64, hardness=80, width=64), volume=110,

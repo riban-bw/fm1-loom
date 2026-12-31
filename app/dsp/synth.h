@@ -52,7 +52,7 @@
  * velocity ACID_ACCENT or more is accented; a note that starts while the last one is still held slides to it, and so
  * does a note with a glide (a step's glide trick, the arp's glide) after a short one: on the same pitch, a tie. */
 enum { EG_KNIT, EG_RAYON, EG_JACQUARD, EG_BELLOWS, EG_CANE, EG_VOILE, EG_SAMPLE, EG_SLICE, EG_DRUMLINE, EG_MIDI,
-       EG_ACID, EG_TULLE, EG_LACE, EG_TARTAN, EG_MULTI, EG_GRAND, NENGINE = EG_GRAND + 4 };                           /* (saved by number: PROJ_FORMAT 10 renumbered them; a new one
+       EG_ACID, EG_TULLE, EG_LACE, EG_TARTAN, EG_MULTI, EG_PLUG0, NENGINE = EG_PLUG0 + 4 };                           /* (saved by number: PROJ_FORMAT 10 renumbered them; a new one
                                                       * goes last) */
 /* EG_MULTI (the card build, 2026-12-08): a multisample, an SFZ file on the card (app/lmulti.c, app/sfz.c). E1 the
  * instrument (the project's MS_NINST, 1.., 0 none: its file's name; the knob goes through the card's .sfz files), E2
@@ -107,14 +107,9 @@ const char *ms_inst_name(int v);                     /* instrument v's name (app
 #define NLACE 9
 #define LC_MODES 12
 enum { LX_MALLET, LX_NOISE, LX_BOW, NLX };
-/* EG_GRAND: a modal concert grand, reduced from Open Grand's "Lune Physical" model (MIT; calibration from the
- * bitKlavier Grand, CC BY 4.0): GP_MODES decaying sines a note (grand_tables.h, made by tools/gen_grand.py).
- * String partials up to the 18th and a second, slower mode for the lowest two, smoothed; the engine
- * adds the hammer's thud (filtered noise) and the low strings' harmonics (the signal squared), smoothed
- * across the keyboard and interpolated between every third key. Its Engine page E1 bright (the higher partials' share, from the next note), E2 damp (how
- * fast they die, live: 64 as the model), E3 hardness (the hammer: brighter and faster), E4 width; its Strings page
- * (TP_X1..X4) detune (honky-tonk), stretch (64 as the model), body (the fundamental), vel (velocity to brightness).
- * Its voices play from lace's slots (lc_mem: CN_SLOTS shared by the two), so it takes no RAM of its own */
+/* EG_PLUG0 .. EG_PLUG0 + 3: the added plugins' engines (loomplug.h LP_ID_FIRST on, PLUGINS.md), each one a .lplug
+ * found in the flash (plugins.c plug_boot); none is built in. Their voices play from lace's slots (lc_mem: CN_SLOTS
+ * shared), so they take no RAM of their own */
 /* EG_TARTAN (2026-11-23): Chordism (schwung-chordism, the user's, MIT) as an engine: each note a chord of four
  * oscillators, each its own wave, level and place in the stereo field. Its Engine page E1 the chord (TT_NCHORD types),
  * E2 spread (the intervals scaled, 64 as the type has them), E3 rotation (the inversions, 0..3), E4 detune (each voice
@@ -142,8 +137,10 @@ int synth_has_engine(int e);          /* 0: engine e's plugin is not installed (
 void synth_plugin_set(int e, const lp_desc_t *d);
 const lp_desc_t *synth_plugin(int e);
 const char *synth_plugin_name(int e, int k);
-int preset_next(int k, int d);        /* the next factory preset of an installed engine; -1 none */
-int preset_offer(int k);              /* k when its engine is installed, else the next such */
+int synth_plugin_presets_set(int e, const uint8_t *ps, uint32_t len);   /* an added plugin's presets (loomplug.h: its
+                                       * header's presets; 0 none): 1 taken, 0 refused (not as the format says) */
+int preset_next(int k, int d);        /* the next preset of an installed engine (preset_here); -1 none */
+int preset_offer(int k);              /* k when it is there (preset_here), else the next such */
 static inline int eg_synth(int e) { return e >= 0 && e < NENGINE && e != EG_DRUMLINE && e != EG_MIDI; }   /* a voice
                                                                                                          * engine */
 enum { SM_ONESHOT, SM_LOOP, SM_REVERSE, SM_PINGPONG, NSM };   /* the sample engine's modes (TP_E4) */
@@ -511,7 +508,11 @@ NAMES_EXT(RL_NAME, NRL);                          /* "bass", "lead", ... */
  * analog), kept as canonical Huffman (gap, value) deltas from a global base and each engine's template
  * (tools/gen_presets.py) */
 #define PS_N (NTP_SOUND + 41)
+/* the presets: the factory's (NPRESETS_N, presets.h), then LP_PRESETS slots for each added plugin (EG_PLUG0 on, its
+ * presets as its file brings them: synth_plugin_presets_set), so a preset's number does not move when one is
+ * installed; a slot with none, or of a plugin not there, is not offered (preset_here). User presets come after */
 extern const int NPRESETS;
+int preset_here(int k);                         /* 1: preset k can be played (its engine installed, the slot filled) */
 const char *preset_nm(int k);                   /* preset k's name (names.h) */
 int preset_eng(int k);                          /* preset k's engine (EG_*) */
 int preset_role(int k);                         /* preset k's role (RL_*) */

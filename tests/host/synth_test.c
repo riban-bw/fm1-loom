@@ -26,6 +26,10 @@
 #include "sample.h"
 #include "bass303.h"                          /* bass303_cutoff_hz */
 #include "efx.h"                              /* the catalog: the slots' effects */
+#undef LP_SYMBOL
+#define LP_SYMBOL grand_plugin                 /* grand, an added plugin (plugins/grand), built into the test */
+#include "../../plugins/grand/grand.c"
+#include "grand_presets.h"                     /* its presets as its file brings them (tools/plugin_presets.py) */
 #define slot_room(s, t, q) (!synth_slot_wait(s, (t) * 2 + (q)))   /* track t's slot q has its memory */
 /* the character's types (slot 1's dirt and color, the catalog's numbers: CT_EF) */
 enum { CT_OFF, CT_DRIVE, CT_FOLD, CT_CRUSH, CT_RING, CT_TILT, CT_TAPE, CT_SAMPLER, NCT };
@@ -2458,7 +2462,8 @@ static void preset_table_tests(void)
     const uint16_t *X = PS_X;
     int bad = 0;
     _Static_assert(sizeof PRESET_FULL / sizeof PRESET_FULL[0] > 0, "presets_full.h");
-    for (int k = 0; k < NPRESETS; k++) {
+    const int nfactory = NPRESETS - LP_ENGINES * LP_PRESETS;   /* (the factory's: the plugins' after them) */
+    for (int k = 0; k < nfactory; k++) {
         uint8_t p[NTP];
         memset(p, 0xEE, sizeof p);
         preset_sound(p, k);
@@ -2472,7 +2477,7 @@ static void preset_table_tests(void)
             bad++;
     }
     check("the preset table decodes to every preset's fields whole (its engine too)", !bad &&
-          (int)(sizeof PRESET_FULL / sizeof PRESET_FULL[0]) == NPRESETS);
+          (int)(sizeof PRESET_FULL / sizeof PRESET_FULL[0]) == nfactory);
 }
 /* a track's character on its bus, split across the cores (synth_split on): a driven chord's voices in two ranges (as
  * the two cores take them), each into its own pair, then synth_bus_join, sound as the bus on one core within rounding;
@@ -3098,7 +3103,7 @@ static void lace_tests(void)
 static float gd_buf[44 * 1024];
 static void gd_render(int note, int vel, int off_at, int blocks, int *finite)
 {
-    char_sound(EG_GRAND, CT_OFF, 0, 64, 127);
+    char_sound(EG_PLUG0, CT_OFF, 0, 64, 127);
     synth_init(S, par);
     synth_tempo(S, 120.0f);
     synth_note_on(S, 0, note, vel, 0, 1);
@@ -3164,7 +3169,7 @@ static void grand_tests(void)
     check("grand: every register sounds, finite, under full scale, ringing down while held", ok && finite);
     top = 0.0f;
     for (int k = 0; k < 8; k++) {
-        char_sound(EG_GRAND, CT_OFF, 0, 64, 127);
+        char_sound(EG_PLUG0, CT_OFF, 0, 64, 127);
         par[0][TP_E1] = par[0][TP_E3] = par[0][TP_E4] = par[0][TP_X1] = par[0][TP_X3] = par[0][TP_X4] = 127;
         par[0][TP_X2] = 127, par[0][TP_E2] = 0;
         synth_init(S, par);
@@ -3214,7 +3219,7 @@ static void grand_tests(void)
     check("grand: let go, it falls silent", finite && gd_energy(blocks * N - 8192, 8192) < 1e-5f);
     {
         float before = 0.0f, after = 0.0f;
-        char_sound(EG_GRAND, CT_OFF, 0, 64, 127);
+        char_sound(EG_PLUG0, CT_OFF, 0, 64, 127);
         synth_init(S, par);
         for (int b = 0; b < 60; b++) {
             static float last;
@@ -3233,7 +3238,7 @@ static void grand_tests(void)
         printf("    grand: largest step %.3f playing, %.3f struck again\n", (double)before, (double)after);
         check("grand: struck again, no click", finite && after < before * 2.0f);
     }
-    char_sound(EG_GRAND, CT_OFF, 0, 64, 127);
+    char_sound(EG_PLUG0, CT_OFF, 0, 64, 127);
     sound_default(par[1], EG_LACE);
     synth_init(S, par);
     for (int k = 0; k < 4; k++)
@@ -3244,8 +3249,40 @@ static void grand_tests(void)
         block(N, &finite);
     check("grand: with lace, at most their five slots' voices", finite && synth_voices_used(S) <= CN_SLOTS &&
           synth_voices_used(S) >= 1);
-    check("grand: its pages' names", !strcmp(tp_info(TP_E1, EG_GRAND)->name, "bright") &&
-          !strcmp(tp_info(TP_X1, EG_GRAND)->name, "detune") && !strcmp(tp_info(TP_X4, EG_GRAND)->name, "vel"));
+    check("grand: its pages' names", !strcmp(tp_info(TP_E1, EG_PLUG0)->name, "bright") &&
+          !strcmp(tp_info(TP_X1, EG_PLUG0)->name, "detune") && !strcmp(tp_info(TP_X4, EG_PLUG0)->name, "vel"));
+}
+/* an added plugin's presets (loomplug.h): grand's five, after the factory's, in its slots */
+static void plugin_preset_tests(void)
+{
+    const int first = NPRESETS - LP_ENGINES * LP_PRESETS, n = GRAND_PRESETS[0];
+    static uint8_t q[NTP];
+    int here = 0, ok;
+    for (int k = first; k < first + LP_PRESETS; k++)
+        here += preset_here(k);
+    check("plugin presets: grand brings five, the rest of its slots empty", n == 5 && here == 5 &&
+          preset_here(first + 4) && !preset_here(first + 5) && !preset_here(first + LP_PRESETS));
+    check("plugin presets: the first is the engine's sound, named, its role", preset_first(EG_PLUG0) == first &&
+          !strcmp(preset_nm(first), "grand hall") && preset_role(first) == RL_PAD && preset_eng(first) == EG_PLUG0 &&
+          !strcmp(preset_nm(first + 4), "honky tonk") && preset_first(EG_PLUG0 + 1) < 0);
+    memset(q, 99, sizeof q);
+    preset_sound(q, first);                     /* grand hall: bright 58, damp 40, hardness 60, width 100, volume 104 */
+    ok = q[TP_ENGINE] == EG_PLUG0 && q[TP_E1] == 58 && q[TP_E2] == 40 && q[TP_E3] == 60 && q[TP_E4] == 100 &&
+         q[TP_VOLUME] == 104 && q[TP_SEND2] == 30 && q[TP_X1] == 6 && q[TP_X4] == 40 && q[TP_R] == 90;
+    check("plugin presets: its sound as the recipe says", ok);
+    check("plugin presets: only the sound (the mix, the player, the drums kept)", q[TP_LEVEL] == 99 && q[TP_PAN] == 99 &&
+          q[TP_PLAYER] == 99 && q[TP_DRUM0] == 99);
+    ok = preset_next(first + 4, 1) != first + 5 && preset_offer(first + 5) != first + 5;
+    check("plugin presets: an empty slot is passed over", ok);
+    synth_plugin_set(EG_PLUG0, 0);
+    check("plugin presets: none with the plugin gone", !preset_here(first) && preset_first(EG_PLUG0) < 0 &&
+          preset_offer(first) != first);
+    synth_plugin_set(EG_PLUG0, &grand_plugin);
+    check("plugin presets: a cut or wrong table refused", !synth_plugin_presets_set(EG_PLUG0, GRAND_PRESETS, 40) &&
+          !preset_here(first) && !synth_plugin_presets_set(EG_PLUG0, (const uint8_t *)"\x11", 1) &&
+          !synth_plugin_presets_set(EG_KNIT, GRAND_PRESETS, GRAND_PRESETS_LEN));
+    check("plugin presets: taken again", synth_plugin_presets_set(EG_PLUG0, GRAND_PRESETS, GRAND_PRESETS_LEN) &&
+          preset_here(first));
 }
 static void kit_char_tests(void)
 {
@@ -3387,6 +3424,8 @@ static uint32_t fake_clock(void) { static uint32_t t; return t += 500u; }   /* (
 int main(void)
 {
     breaks_attach();                             /* the breaks installed, as a player has them */
+    synth_plugin_set(EG_PLUG0, &grand_plugin);   /* (as plug_boot finds it in the flash) */
+    synth_plugin_presets_set(EG_PLUG0, GRAND_PRESETS, GRAND_PRESETS_LEN);
     int e, k, t, finite = 1, b;
     float pk;
     char num[16], unit[8];
@@ -3657,16 +3696,18 @@ int main(void)
     check("some presets, at most 255 (a byte picks one)", NPRESETS > 0 && NPRESETS <= 255);
     {   /* names: lower case words, at most 11 characters, each its own; stack's first is a bass */
         int ok = 1, j;
-        for (k = 0; k < NPRESETS && ok; k++) {
+        for (k = 0; k < NPRESETS && ok; k++) {      /* (the factory's and grand's: an empty plugin slot is none) */
             const char *n = preset_nm(k);
             int len = (int)strlen(n);
+            if (!preset_here(k))
+                continue;
             if (len < 1 || len > 11 || n[0] == ' ' || n[len - 1] == ' ')
                 ok = 0;
             for (j = 0; j < len; j++)
                 if (!((n[j] >= 'a' && n[j] <= 'z') || n[j] == ' '))
                     ok = 0;
             for (j = 0; j < k; j++)
-                if (!strcmp(preset_nm(j), n))
+                if (preset_here(j) && !strcmp(preset_nm(j), n))
                     ok = 0;
             if (!ok)
                 printf("    preset %d \"%s\"\n", k, n);
@@ -3680,11 +3721,12 @@ int main(void)
         }
     }
     for (e = 0; e < NENGINE; e++) {
-        if (!eg_synth(e) || e == EG_MULTI || !synth_has_engine(e))   /* (multi: its sound a file on the card, no presets) */
+        if (!eg_synth(e) || e == EG_MULTI || !synth_has_engine(e))   /* (multi: its sound a file on the card, no
+                                                 * presets; an added plugin: grand's, built in here) */
             continue;
         int n = 0;
         for (k = 0; k < NPRESETS; k++)
-            n += preset_eng(k) == e;
+            n += preset_eng(k) == e && preset_here(k);
         if (n < 1) {                             /* (the bank by role and genre: as many as each engine earns) */
             printf("    engine %s has no presets\n", EG_NAME[e]);
             check("every engine has presets", 0);
@@ -3712,6 +3754,8 @@ int main(void)
         for (k = 0; k < NPRESETS; k++) {
             uint8_t p[NTP];
             int q;
+            if (!preset_here(k))
+                continue;
             memset(p, 0, sizeof p);
             preset_sound(p, k);                          /* (and knit's Osc 2 page) */
             for (q = 0; q < NTP; q++) {
@@ -3842,6 +3886,8 @@ int main(void)
         int ok = 1, klo = 0, khi = 0;
         float lo = 1.0f, hi = 0.0f;
         for (k = 0; k < NPRESETS; k++) {
+            if (!preset_here(k))
+                continue;
             load_preset(0, k);
             if (!note_test(preset_nm(k), 0, &pk, 1))
                 ok = 0;
@@ -4715,6 +4761,7 @@ int main(void)
     lace_tests();
     tartan_tests();
     grand_tests();
+    plugin_preset_tests();
     bus_split_tests();
     insert_tests();
     lowcut_tests();
