@@ -12,6 +12,7 @@
  * calls synth_note_* through the engine's command queue (app/engine.c). Float, no libm: fastmath.h. */
 #pragma once
 #include <stdint.h>
+#include "loomplug.h"
 #include "efx.h"
 #include "plug.h"
 #include "sample.h"
@@ -51,7 +52,7 @@
  * velocity ACID_ACCENT or more is accented; a note that starts while the last one is still held slides to it, and so
  * does a note with a glide (a step's glide trick, the arp's glide) after a short one: on the same pitch, a tie. */
 enum { EG_KNIT, EG_RAYON, EG_JACQUARD, EG_BELLOWS, EG_CANE, EG_VOILE, EG_SAMPLE, EG_SLICE, EG_DRUMLINE, EG_MIDI,
-       EG_ACID, EG_TULLE, EG_LACE, EG_TARTAN, EG_MULTI, EG_GRAND, NENGINE };                           /* (saved by number: PROJ_FORMAT 10 renumbered them; a new one
+       EG_ACID, EG_TULLE, EG_LACE, EG_TARTAN, EG_MULTI, EG_GRAND, NENGINE = EG_GRAND + 4 };                           /* (saved by number: PROJ_FORMAT 10 renumbered them; a new one
                                                       * goes last) */
 /* EG_MULTI (the card build, 2026-12-08): a multisample, an SFZ file on the card (app/lmulti.c, app/sfz.c). E1 the
  * instrument (the project's MS_NINST, 1.., 0 none: its file's name; the knob goes through the card's .sfz files), E2
@@ -138,6 +139,9 @@ void tartan_voices(const uint8_t *par, float *semis, float *lvl, float *pan);   
 #define CN_SLOTS 5                                   /* (4 until 2026-11-27: three lace tracks stole a note a step) */
 #define CN_LEN 1536
 int synth_has_engine(int e);          /* 0: engine e's plugin is not installed (dsp/plug.h) */
+void synth_plugin_set(int e, const lp_desc_t *d);
+const lp_desc_t *synth_plugin(int e);
+const char *synth_plugin_name(int e, int k);
 int preset_next(int k, int d);        /* the next factory preset of an installed engine; -1 none */
 int preset_offer(int k);              /* k when its engine is installed, else the next such */
 static inline int eg_synth(int e) { return e >= 0 && e < NENGINE && e != EG_DRUMLINE && e != EG_MIDI; }   /* a voice

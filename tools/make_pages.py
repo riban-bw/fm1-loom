@@ -514,6 +514,7 @@ def main(pkg, version, out, card=None):
     if not pack.is_file():
         raise SystemExit(f"{pack}: not there (./build.sh --release {version} writes it)")
     (out / "plugins").mkdir()
+    shutil.copy(pack.with_name("grand.lplug"), out / "plugins" / "grand.lplug")
     (out / "plugins" / "index.html").write_text(plugins_page.page(pack), encoding="utf-8")
     if card:                                      # the card build's samples page (samples/card/): /samples on the card
         cpage = (SRC / "app" / "web" / "card_samples" / "index.html").read_text(encoding="utf-8")

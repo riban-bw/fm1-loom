@@ -39,8 +39,6 @@ tulle tl_run
 lace lc_init
 lace lc_prep
 lace lc_run
-grand gp_init
-grand gp_run
 tartan tt_prep
 tartan tt_run
 acid acid_run

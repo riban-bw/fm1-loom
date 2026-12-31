@@ -104,6 +104,10 @@ const char *txt(const char *s, char b[static TXT_MAX])
     const uint16_t at = (uint16_t)NAME_OF(s);
     if (!txt_packed(s))
         return s;
+    if (at >= NM_EXT0) {
+        const char *x = synth_plugin_name(LP_ID_FIRST + (at - NM_EXT0) / 10, (at - NM_EXT0) % 10);
+        return x ? x : "";
+    }
     if (at >= NM_CC0)
         bpe_cat_num(b, NM(cc_), at - NM_CC0);
     else
@@ -124,6 +128,8 @@ const char *nm_at(names_t t, uint32_t i)
     char b[1];
     if (tu >= NAMES_RAM0)                            /* (a table made in RAM: synth.c lparam_of) */
         return NAMES_OWN[tu - NAMES_RAM0][i];
+    if (tu == EG_NAME && synth_plugin_name((int)i, 0))
+        return synth_plugin_name((int)i, 0);
     if (tu == was[0] && i >= was[1])
         k = was[1], at = was[2];
     for (; k < i; k++)                               /* past the texts before it */
@@ -1096,7 +1102,6 @@ static const char *page_name_of(int p, int trk)
         {EG_DRUMLINE, P_SUB, NM(Engine_2)}, {EG_MIDI, P_SUB, NM(Engine_2)}, {EG_SAMPLE, P_SUB, NM(Loop)},
         {EG_KNIT, P_SUB, NM(Levels)}, {EG_RAYON, P_KMOD, NM(Ops)}, {EG_TULLE, P_KMOD, NM(Grain)},
         {EG_LACE, P_SUB, NM(Exciter)}, {EG_TARTAN, P_SUB, NM(Voices)}, {EG_TARTAN, P_KMOD, NM(Morph)},
-        {EG_GRAND, P_SUB, NM(Strings)},
     };
     if (trk == AUX_WEAVE && p == P_ENGINE)
         return T(Weave);
@@ -1110,6 +1115,8 @@ static const char *page_name_of(int p, int trk)
             return T(Players_3);                      /* (the arp's page 3 is Hold) */
         if (p == P_SUB && slices_on(trk))
             return T(Slices);
+        if (p == P_SUB && synth_plugin_name(eg, 1))
+            return synth_plugin_name(eg, 1);
         for (uint32_t i = 0; i < sizeof OV / sizeof OV[0]; i++)
             if (OV[i].eg == eg && OV[i].pg == p)
                 return TXT(OV[i].name);
@@ -1278,7 +1285,8 @@ static int x_page(int t)                             /* the engine has a second 
 {
     int e = t < NTRK ? proj.trk[t].par[TP_ENGINE] : -1, m = t < NTRK ? proj.trk[t].par[TP_E4] % NSM : 0;
     return e == EG_RAYON || e == EG_KNIT || e == EG_MIDI || e == EG_ACID || e == EG_TULLE || e == EG_LACE ||
-           e == EG_TARTAN || e == EG_GRAND || (e == EG_SAMPLE && (m == SM_LOOP || m == SM_PINGPONG)) ||   /* (the
+           e == EG_TARTAN || (e >= LP_ID_FIRST && synth_plugin_name(e, 6)) ||
+           (e == EG_SAMPLE && (m == SM_LOOP || m == SM_PINGPONG)) ||   /* (the
                                                                                      * sample's loop page: looping) */
            slices_on(t) || kit_x_page(t);
 }
@@ -7526,25 +7534,36 @@ static void kit_silent_veil(void)
     ui_t(bx + bw / 2, by + (LARGE ? 8 : 6), T(SILENT), FSPEC(FT_B, AL_C, CK_REC));
     ui_tb(bx + bw / 2, by + (LARGE ? 36 : 26), S_ONLY_3_KITS_PLAY, FSPEC(FT_S, AL_C, CK_TEXT));
 }
-/* grand: three strings (separated to indicate detune) between bridges with a felt hammer under them */
-static void pic_grand(const uint8_t *p)
+static uint16_t lp_color(int c) { return c == LP_NOW ? K_NOW : K_DIM; }
+static void lp_line(float x0, float y0, float x1, float y1, int c, float w) { cv_linef(x0, y0, x1, y1, lp_color(c), w); }
+static void lp_dot(float x, float y, float r, int c) { cv_dotf(x, y, r, lp_color(c)); }
+static void lp_rect(int x, int y, int w, int h, int r, int c) { ui_r(x, y, w, HRC(h, r, c == LP_NOW ? CK_NOW : CK_DIM)); }
+static void lp_curve(float x, float y, int c, int start)
 {
-    const float lv = pic_lvl, x0 = 30.0f, len = 180.0f, cy = 24.0f + (float)PIC_H * 0.38f;
-    const float sh = lv * fm_sin_turns((float)pic_f * 0.37f), det = (float)p[TP_X1] / 127.0f;
-    const float hr = 6.0f + 6.0f * (1.0f - (float)p[TP_E3] / 127.0f), hx = x0 + len * 0.14f;
-    const float hy = cy + 14.0f + hr + (1.0f - lv) * 16.0f;
-    ui_r((int32_t)x0 - 6, (int32_t)cy - 14, 6, HRC(28, 2, CK_DIM));
-    ui_r((int32_t)(x0 + len), (int32_t)cy - 14, 6, HRC(28, 2, CK_DIM));
-    for (int s = 0; s < 3; s++) {
-        pen_t a = {0};
-        const float y = cy + (float)(s - 1) * (7.0f + 4.0f * det), ph = det * (float)s * 0.3f;
-        for (int k = 0; k <= 24; k++) {
-            float u = (float)k / 24.0f;
-            pen_to(&a, x0 + u * len, y + 6.0f * sh * fm_sin_turns(ph + 0.25f) * fm_sin_turns(0.5f * u), K_NOW);
-        }
+#ifdef PLAT_HOST
+    static pen_t pen;
+#else
+    static pen_t pen __attribute__((section(".spare")));
+#endif
+    if (start)
+        pen = (pen_t){0};
+    pen_to(&pen, x, y, lp_color(c));
+}
+static void pic_plugin(const uint8_t *p, int eg)
+{
+    static const lp_gfx_t GFX = {lp_line, lp_dot, lp_rect, lp_curve};
+    const lp_desc_t *d = synth_plugin(eg);
+    lp_picture_t q;
+    if (!d || !d->picture)
+        return;
+    for (int i = 0; i < 4; i++) {
+        q.knob[i] = p[TP_E1 + i];
+        q.xknob[i] = p[TP_X1 + i];
     }
-    cv_linef(hx + 34.0f, hy + 14.0f, hx, hy, K_DIM, 3.0f);
-    cv_dotf(hx, hy, hr, K_NOW);
+    q.level = pic_lvl;
+    q.frame = (uint32_t)pic_f;
+    q.height = PIC_H;
+    d->picture(&GFX, &q);
 }
 static void draw_engine(int trk)
 {
@@ -7609,14 +7628,16 @@ static void draw_engine(int trk)
         h = hash_bytes(h, p + TP_KSYNC, 4);
         /* fall through */
     case EG_LACE:
-    case EG_GRAND:
         h = hash_bytes(h, p + TP_X1, 4);
         break;
     case EG_KNIT:                                    /* (osc 2 and which page: Engine and Osc 2 share the picture) */
         h = hash_u(hash_u(h, (uint32_t)p[TP_X1] | (uint32_t)p[TP_X2] << 8 | (uint32_t)p[TP_O2FINE] << 16 |
                                  (uint32_t)p[TP_O2WAVE] << 24), (uint32_t)p[TP_O2SHAPE] | (uint32_t)(ui.page == P_OSC2) << 8);
         break;
-    default: break;
+    default:
+        if (eg >= LP_ID_FIRST)
+            h = hash_bytes(h, p + TP_X1, 4);
+        break;
     }
     h = hash_s(h, proj.trk[trk].name);
     if (!begin_main(h))
@@ -7671,7 +7692,7 @@ static void draw_engine(int trk)
     case EG_TULLE: pic_tulle(p); break;
     case EG_CANE: pic_cane(p); break;
     case EG_LACE: pic_lace(p); break;
-    case EG_GRAND: pic_grand(p); break;
+    case EG_GRAND: case EG_GRAND + 1: case EG_GRAND + 2: case EG_GRAND + 3: pic_plugin(p, eg); break;
     case EG_TARTAN: pic_tartan(p); break;
     case EG_VOILE: pic_voile(p); break;
     case EG_KNIT: pic_knit(p, ui.page == P_OSC2); break;
@@ -8177,7 +8198,7 @@ static void draw_sub(int trk)
     else if (eg == EG_ACID)
         draw_acid_x();
     else if (eg == EG_SAMPLE || eg == EG_SLICE || eg == EG_MIDI || eg == EG_TULLE || eg == EG_LACE || eg == EG_TARTAN ||
-             eg == EG_MULTI || eg == EG_GRAND)
+             eg == EG_MULTI || eg >= LP_ID_FIRST)
         draw_engine(trk);                           /* (the sample's Loop page: the waveform, its loop marked; Slices; MIDI's
                                                   * knobs 5..8: its eight bars) */
     else

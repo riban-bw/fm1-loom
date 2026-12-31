@@ -24,6 +24,14 @@ static float render(int blocks)
     }
     return e;
 }
+static void set_plugins(uint32_t mask)
+{
+    static const lp_desc_t *grand;
+    if (!grand)
+        grand = synth_plugin(EG_GRAND);
+    synth_plugins = mask;
+    synth_plugin_set(EG_GRAND, mask >> NPLUG & 1u ? grand : 0);
+}
 static void start(int engine)
 {
     for (int t = 0; t < NTRK; t++)
@@ -39,15 +47,15 @@ int main(void)
     breaks_attach();
     for (int e = 0; e < NENGINE; e++) {
         float all, without;
-        if (!eg_synth(e))
+        if (!eg_synth(e) || (set_plugins(0xFFFFFFFFu), !synth_has_engine(e)))
             continue;
-        synth_plugins = 0xFFFFFFFFu;
+        set_plugins(0xFFFFFFFFu);
         start(e);
         all = render(20);
         if (e == EG_MULTI)
             continue;
-        for (int k = 0; k < NPLUG; k++) {
-            synth_plugins = ~(1u << k);
+        for (int k = 0; k <= NPLUG; k++) {
+            set_plugins(~(1u << k));
             const int here = synth_has_engine(e);
             start(e);
             without = render(20);
@@ -56,10 +64,10 @@ int main(void)
                 bad = 1;
             }
         }
-        synth_plugins = 0xFFFFFFFFu;
+        set_plugins(0xFFFFFFFFu);
         start(e);
         render(4);
-        synth_plugins = 0u;
+        set_plugins(0u);
         render(1);
         if (render(4) != 0.0f && synth_voice_cost(S, 0) >= 0 && render(200) != 0.0f) {
             printf("FAIL %s: still sounding after its uninstall\n", EG_NAME[e]);
@@ -67,8 +75,8 @@ int main(void)
         }
         printf("%-9s %s (all installed: %.3g)\n", EG_NAME[e], bad ? "?" : "ok", (double)all);
     }
-    for (int m = 0; m < 2 * NPLUG; m++) {
-        synth_plugins = m < NPLUG ? ~(1u << m) : 1u << (m - NPLUG);
+    for (int m = 0; m < 2 * (NPLUG + 1); m++) {
+        set_plugins(m <= NPLUG ? ~(1u << m) : 1u << (m - NPLUG - 1));
         int want = 0, seen = 0, k = -1;
         for (int i = 0; i < NPRESETS; i++)
             want += synth_has_engine(preset_eng(i));

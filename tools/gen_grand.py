@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MPL-2.0
 # grand's mode table, reduced from Open Grand's "Lune Physical" model (MIT; calibration from the
 # bitKlavier Grand, CC BY 4.0: LICENSING.md). Needs numpy. Usage:
-# python3 tools/gen_grand.py <open_grand checkout> app/dsp/grand_tables.h
+# python3 tools/gen_grand.py <open_grand checkout> plugins/grand/grand_tables.h
 import re
 import sys
 import numpy as np

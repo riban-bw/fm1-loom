@@ -99,6 +99,8 @@ static void synth_cases(void)
     int e, ft, ct, k, it;
     char name[64];
     for (e = 0; e < NENGINE; e++) {
+        if (!synth_has_engine(e))
+            continue;
         if (!eg_synth(e))
             continue;
         for (ft = 0; ft < NFT; ft++)

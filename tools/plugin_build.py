@@ -18,10 +18,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "base" / "tools"))
 import build  # noqa: E402
+import plugin_pack  # noqa: E402
 import plugins_page  # noqa: E402
 
 # the order is dsp/plug.h's PL_* (saved in each header)
-NAMES = ("knit", "rayon", "jacquard", "bellows", "braids", "sample", "tulle", "lace", "grand", "tartan", "acid", "kit")
+NAMES = ("knit", "rayon", "jacquard", "bellows", "braids", "sample", "tulle", "lace", "tartan", "acid", "kit")
 ENGINES = {"braids": "cane, voile", "sample": "sample, slice"}
 ALIASES = {"cane": "braids", "voile": "braids", "slice": "sample", "drum": "kit", "drums": "kit",
            "drumline": "kit", "d909": "kit", "digisophie": "kit"}
@@ -208,6 +209,7 @@ def main():
                 print(f"plugin   {n:9} {len(blob):6} B  at {off:#x} ({size // 1024} KB)")
             z.writestr("index.txt", "\n".join(lines) + "\n")
         print(f"plugins  {pack}  build {ident:08X}")
+        plugin_pack.pack(ROOT / "plugins" / "grand", build.OUT / "grand.lplug", check=False)
         web = build.OUT / "plugins.html"
         web.write_text(plugins_page.page(pack), encoding="utf-8")
         print(f"plugins  {web}  (open it in Chrome or Edge)")

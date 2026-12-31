@@ -584,6 +584,8 @@ Lace rings during the release, so give its amp envelope a long one. It can play 
 
 A concert grand piano: every note is 16 decaying sines, based on [Open Grand](https://github.com/o-zhu/open_grand)'s model of one. It is in the engine list before midi.
 
+Grand is not installed with the firmware. Add it on the plugins page: download grand.lplug there, choose it under Added plugins, then switch the FM-1 off and on.
+
 | Knob | What it does |
 | --- | --- |
 | BRIGHT | How much the higher partials sound, from the next note |

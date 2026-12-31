@@ -1,7 +1,7 @@
 # engines whose plugin is not installed are not offered (the simulator has them all built in: "plugins MASK"
-# says which are installed, bit k = dsp/plug.h's PL_k). Here: knit (bit 0) and acid (bit 10)
+# says which are installed, bit k = dsp/plug.h's PL_k, bit 11 grand, an added plugin). Here: knit (bit 0) and acid (bit 9)
 wait 300
-plugins 0x401
+plugins 0x201
 track 2
 tap EDIT
 tap SEL

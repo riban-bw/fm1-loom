@@ -5,7 +5,10 @@
 import { pack7 } from "../samples/loom_samples.js";
 
 export const PL_INFO = 48, PL_ERASE = 49, PL_WRITE = 50, PL_END = 51;
-export const PL_RC = { 1: "a size or offset", 2: "erasing", 3: "writing", 4: "the plugin is in use", 6: "the written data is wrong" };
+export const PL_XINFO = 52, PL_XERASE = 53, PL_XWRITE = 54, PL_XEND = 55;
+export const PL_RC = { 1: "a size or offset", 2: "erasing", 3: "writing", 4: "the space is in use",
+  5: "an added plugin is in its space: remove that first", 6: "the written data is wrong" };
+const SECTOR = 0x1000;
 
 export async function unzip(bytes) {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -70,3 +73,65 @@ export async function installPlugin(link, p, progress = () => {}) {
 }
 
 export const removePlugin = (link, p) => ask(link, PL_ERASE, [p.k], 10000, `${p.name}: removing`);
+
+// ---- plugins built on their own (.lplug, PLUGINS.md): they need no pack, only the same plugin interface
+
+// a .lplug file -> { abi, engine, name, size, first, images }
+export async function readPlug(bytes) {
+  const files = await unzip(bytes);
+  const text = files.has("index.txt") ? new TextDecoder().decode(files.get("index.txt")) : "";
+  const f = Object.fromEntries(text.trim().split("\n").map((l) => [l.split(" ")[0], l.slice(l.indexOf(" ") + 1)]));
+  const blob = files.get("images.bin");
+  const size = Number(f.size), [first, count] = (f.sectors || "").split(" ").map(Number);
+  if (f.lplug !== "1" || !blob || blob.length !== size * count) throw new Error("not a plugin file (.lplug)");
+  return { abi: Number(f.abi), engine: Number(f.engine), name: f.name, size, first,
+    images: Array.from({ length: count }, (_, i) => blob.subarray(i * size, (i + 1) * size)) };
+}
+
+// -> { abi, first (the area's first flash sector), area (0 free, 1 built, 2 added), plugs }; null: the
+// firmware takes no added plugins
+export async function addedInfo(link) {
+  const r = await link.retry(PL_XINFO, [], 3000).catch(() => []);
+  if (r.length < 5 || r.length < 5 + r[1]) return null;
+  const n = r[1], plugs = [];
+  let at = 5 + n;
+  for (let i = 0; i < r[4 + n]; i++, at += 15) {
+    const name = r.slice(at + 4, at + 15);
+    plugs.push({ engine: r[at], sector: r[at + 1], sectors: r[at + 2], running: r[at + 3] === 1,
+      name: String.fromCharCode(...name.slice(0, name.indexOf(0) < 0 ? 11 : name.indexOf(0))) });
+  }
+  return { abi: r[0], first: num(r.slice(2, 4)), area: Array.from(r.slice(4, 4 + n)), plugs };
+}
+
+export const removeAdded = (link, p) => ask(link, PL_XERASE, [p.sector, 0], 10000, `${p.name}: removing`);
+
+// into the highest free sectors (above what a firmware update writes)
+export async function addPlugin(link, plug, progress = () => {}) {
+  const info = await addedInfo(link);
+  if (!info) throw new Error("This firmware takes no added plugins. Install a LOOM-8 build that does.");
+  const { abi, first, area, plugs } = info;
+  if (abi !== plug.abi) throw new Error(`${plug.name} was built for plugin interface ${plug.abi}, the firmware has ${abi}: build it again.`);
+  const old = plugs.find((p) => p.engine === plug.engine);
+  if (old && old.name !== plug.name) throw new Error(`Engine number ${plug.engine} is taken by ${old.name}: remove that first.`);
+  const need = Math.ceil(plug.size / SECTOR);
+  const free = area.map((x, i) => x === 0 || (!!old && i >= old.sector && i < old.sector + old.sectors));
+  let at = area.length - need;
+  while (at >= 0 && !(free.slice(at, at + need).every(Boolean) && plug.images[first + at - plug.first])) at--;
+  if (at < 0) {
+    throw new Error(`No room for ${plug.name}: it needs ${need * 4} KB in one piece and ` +
+      `${free.filter(Boolean).length * 4} KB are free. Remove a plugin.`);
+  }
+  const image = plug.images[first + at - plug.first];
+  if (old) await removeAdded(link, old);
+  await ask(link, PL_XERASE, [at, need], 20000, `${plug.name}: erasing`);
+  const offs = [];
+  for (let off = 256; off < image.length; off += 256) offs.push(off);
+  offs.push(0);
+  for (let i = 0; i < offs.length; i++) {
+    const off = offs[i];
+    await ask(link, PL_XWRITE, [at, off & 0x7F, (off >> 7) & 0x7F, (off >> 14) & 0x7F,
+      ...pack7(image.subarray(off, off + 256))], 5000, `${plug.name}: writing`);
+    progress((i + 1) / offs.length);
+  }
+  await ask(link, PL_XEND, [at], 10000, `${plug.name}: checking`);
+}

@@ -20,6 +20,7 @@
   body { margin: 0; background: var(--ground); color: var(--ink); padding: 48px 16px 64px;
          font: 400 16px/1.6 "Barlow", "Helvetica Neue", Arial, sans-serif; }
   main { max-width: 46rem; margin: 0 auto; }
+  h2 { font: 700 1.4rem/1.2 "Barlow Semi Condensed", "Barlow", sans-serif; margin: 2rem 0 .6rem; }
   h1 { font: 700 2.4rem/1 "Barlow Semi Condensed", "Barlow", sans-serif; margin: 0 0 1rem; }
   p { margin: 0 0 1rem; }
   a { color: var(--accent); }
@@ -54,16 +55,25 @@
   <p id="alert" role="alert"></p>
   <progress id="progress" max="1" value="0" hidden aria-label="Progress"></progress>
   <ul id="list"></ul>
+  <h2>Added plugins</h2>
+  <p>Engines built on their own, a file each, such as <a href="grand.lplug" download>grand.lplug</a>, the grand piano. They work with any
+    firmware that has the same plugin interface. A plugin is a program that runs on your FM-1: add only ones you
+    trust.</p>
+  <ul id="added"></ul>
+  <div class="bar">
+    <label>Add a plugin file (.lplug): <input type="file" id="plugfile" accept=".lplug" disabled></label>
+    <span class="small" id="free"></span>
+  </div>
   <p class="small">A newly installed engine appears after you switch the FM-1 off and on. A removed one stops at once. A
     track that uses a missing engine keeps its settings and is silent. The FM-1's sound may stutter while it writes.</p>
-  <p class="small">Plugins only work with the firmware they were built with. <span id="packnote"></span>
+  <p class="small">The engines in the first list only work with the firmware they were built with. <span id="packnote"></span>
     <label>Use another plugin pack (loom.plugins): <input type="file" id="packfile" accept=".plugins,.zip"></label></p>
 </main>
 <script type="module">
 /*LIB*/
 const PACK = /*PACK*/null;
 const $ = (id) => document.getElementById(id);
-let link = null, pack = null, info = null, busy = false;
+let link = null, pack = null, info = null, extra = null, busy = false;
 
 const hex = (n) => n.toString(16).toUpperCase().padStart(8, "0");
 const say = (t) => { $("status").textContent = t; };
@@ -88,6 +98,7 @@ function render() {
               span("state", state), b);
     $("list").append(li);
   }
+  renderAdded();
   $("all").disabled = busy || !ok || pack.plugs.every(stored);
   $("connect").disabled = busy;
   $("packfile").disabled = busy;
@@ -98,6 +109,37 @@ function render() {
   }
 }
 
+function renderAdded() {
+  $("added").textContent = "";
+  for (const p of extra ? extra.plugs : []) {
+    const li = document.createElement("li");
+    const span = (cls, text) => Object.assign(document.createElement("span"), { className: cls, textContent: text });
+    const b = Object.assign(document.createElement("button"), { textContent: "Remove", className: "quiet", disabled: busy });
+    b.setAttribute("aria-label", `Remove ${p.name}`);
+    b.onclick = () => work(async () => {
+      say(`Removing ${p.name}…`);
+      await removeAdded(link, p);
+      say(`Removed ${p.name}.`);
+    });
+    li.append(span("name", p.name), span("facts", `engine ${p.engine} · ${p.sectors * 4} KB`),
+              span("state", p.running ? "Installed" : "Installed: restart the FM-1"), b);
+    $("added").append(li);
+  }
+  if (extra && !extra.plugs.length) $("added").append(Object.assign(document.createElement("li"), { textContent: "None yet." }));
+  $("free").textContent = extra ? `${extra.area.filter((x) => x === 0).length * 4} KB free for them.`
+    : info ? "This firmware takes no added plugins." : "Connect first.";
+  $("plugfile").disabled = busy || !extra;
+}
+
+async function add(file) {
+  const plug = await readPlug(new Uint8Array(await file.arrayBuffer()));
+  const bar = $("progress");
+  bar.hidden = false;
+  say(`Installing ${plug.name}…`);
+  await addPlugin(link, plug, (f) => { bar.value = f; });
+  say(`Done. Switch the FM-1 off and on to use ${plug.name}.`);
+}
+
 async function work(f) {
   if (busy) return;
   busy = true;
@@ -106,7 +148,10 @@ async function work(f) {
   try { await f(); }
   catch (e) { say(""); fail(e.message); }
   finally {
-    if (link && info) info = await pluginInfo(link).catch(() => info);
+    if (link && info) {
+      info = await pluginInfo(link).catch(() => info);
+      extra = await addedInfo(link);
+    }
     busy = false;
     $("progress").hidden = true;
     render();
@@ -122,6 +167,7 @@ async function connect() {
   if (link) link.close();
   link = null;
   info = null;
+  extra = null;
   const res = await seekLink(midi);
   if (!res.link) throw new Error(notFound(res, "the plugins page"));
   link = res.link;
@@ -155,6 +201,11 @@ async function load(bytes) { pack = await readPack(bytes); }
 
 $("connect").onclick = () => work(connect);
 $("all").onclick = () => work(() => install(pack.plugs));
+$("plugfile").onchange = (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (f) work(() => add(f));
+};
 $("packfile").onchange = (e) => {
   const f = e.target.files[0];
   if (f) work(async () => load(new Uint8Array(await f.arrayBuffer())));

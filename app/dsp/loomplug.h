@@ -1,0 +1,100 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* LOOM-8's interface for added engine plugins (.lplug files): everything a plugin and the firmware share.
+ * A plugin is built on its own (tools/plugin_pack.py) and runs on any firmware with the same LP_ABI. It
+ * calls nothing in the firmware (the maths is inline: fastmath.h) and has no RAM of its own: no writable
+ * global or static variables. What it keeps between calls goes in the voice's state and scratch.
+ * Change anything below that a built plugin depends on and LP_ABI must go up. docs: PLUGINS.md */
+#ifndef LOOMPLUG_H
+#define LOOMPLUG_H
+#include <stdint.h>
+#include "fastmath.h"
+
+#define LP_ABI 1u
+/* in the flash a plugin starts a 4 KiB sector with this header (lp_hdr_t), then its code and constants.
+ * It runs in place, so it is linked for that very sector: a .lplug holds an image for each */
+#define LP_MAGIC 0x31584C4Cu
+#define LP_SECTOR 0x1000u
+#define LP_HDR 48u
+typedef struct {
+    uint32_t magic, abi, engine;
+    uint32_t sector;                  /* the flash offset it is linked for / LP_SECTOR */
+    uint32_t len, crc;                /* of what follows the header */
+    uint32_t desc;                    /* the address of its lp_desc_t */
+    uint32_t rsvd;
+    char name[16];
+} lp_hdr_t;
+_Static_assert(sizeof(lp_hdr_t) == LP_HDR, "the header");
+#define LP_SR 44100.0f
+#define LP_SUB 16                     /* run() is asked for at most this many samples */
+#define LP_STATE_BYTES 272u           /* a voice's state (float aligned) */
+#define LP_ID_FIRST 15                /* engine numbers of added plugins, saved in projects and presets */
+#define LP_ENGINES 4
+#define LP_NAME_LEN 12                /* with the closing 0 */
+#define LP_INLINE static inline __attribute__((always_inline))
+
+/* a voice, as run() sees it */
+typedef struct {
+    float freq;                       /* Hz, after glide, bend and vibrato */
+    float vel;                        /* 0..1 */
+    float knob[4];                    /* the engine page's knobs, 0..1, after LFOs and locks */
+    float xknob[4];                   /* the second page's, 0..127 */
+    float *state;                     /* LP_STATE_BYTES, zeroed when a voice takes the engine up */
+    float *scratch;                   /* 16 floats, zeroed likewise; scratch[0] is set to 1 at each note on */
+    uint32_t *rng;                    /* the voice's random state (lp_rand) */
+    int note;                         /* MIDI note */
+} lp_voice_t;
+
+/* drawing on the engine's screen (240 wide, lp_picture_t.height high) */
+enum { LP_NOW, LP_DIM };              /* colours: the bright one, the dim one */
+typedef struct {
+    void (*line)(float x0, float y0, float x1, float y1, int color, float width);
+    void (*dot)(float x, float y, float radius, int color);
+    void (*rect)(int x, int y, int w, int h, int radius, int color);
+    void (*curve)(float x, float y, int color, int start);   /* start: a new curve from here */
+} lp_gfx_t;
+typedef struct {
+    uint8_t knob[4], xknob[4];        /* 0..127 */
+    float level;                      /* how loud the track is, 0..1 */
+    uint32_t frame;                   /* counts up for movement */
+    int height;
+} lp_picture_t;
+
+enum { LP_PLAIN, LP_PERCENT, LP_BIPOLAR };   /* how a knob shows its 0..127 (bipolar: 64 is 0) */
+typedef struct {
+    const char *name;                 /* short: what fits under a knob (about 8 letters); 0: no knob */
+    uint8_t def, kind;
+} lp_knob_t;
+
+/* what a plugin is. abi, engine and name must stay first (tools/plugin_pack.py reads them) */
+typedef struct lp_desc {
+    uint32_t abi;                     /* LP_ABI */
+    uint32_t engine;                  /* LP_ID_FIRST .. LP_ID_FIRST + LP_ENGINES - 1 (15..18); 15 is grand's */
+    char name[LP_NAME_LEN];
+    const char *page;                 /* the second page's name; 0: no second page */
+    lp_knob_t knob[4], xknob[4];
+    uint8_t stereo;                   /* run() writes r too */
+    uint8_t glide;                    /* bit i: knob i moves smoothly (about 10 ms) rather than in steps */
+    uint8_t cost;                     /* a voice's share of the CPU when cost_of is 0: a plain one is 4 */
+    /* write n <= LP_SUB samples, about -1..1, to l (and r if stereo); the firmware adds the envelopes,
+     * filter and effects. Return 0 when the voice has died away. Runs in the audio path: keep it quick,
+     * no buffer over 128 bytes on the stack */
+    int (*run)(const lp_voice_t *v, float *l, float *r, int n);
+    int (*cost_of)(const float *scratch);   /* optional: cost as it is now */
+    void (*picture)(const lp_gfx_t *g, const lp_picture_t *p);   /* optional */
+} lp_desc_t;
+
+LP_INLINE uint32_t lp_rand(uint32_t *s)
+{
+    uint32_t x = *s;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *s = x;
+    return x;
+}
+
+/* a plugin's source defines its lp_desc_t as LP_SYMBOL (the simulator, which builds some in, renames it) */
+#ifndef LP_SYMBOL
+#define LP_SYMBOL lp_plugin
+#endif
+#endif

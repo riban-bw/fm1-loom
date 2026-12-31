@@ -6,7 +6,7 @@
 #include <stdint.h>
 
 /* the plugins, in the order of tools/plugin_build.py's NAMES (saved in each plugin's header) */
-enum { PL_KNIT, PL_RAYON, PL_JACQUARD, PL_BELLOWS, PL_BRAIDS, PL_SAMPLE, PL_TULLE, PL_LACE, PL_GRAND, PL_TARTAN,
+enum { PL_KNIT, PL_RAYON, PL_JACQUARD, PL_BELLOWS, PL_BRAIDS, PL_SAMPLE, PL_TULLE, PL_LACE, PL_TARTAN,
        PL_ACID, PL_KIT, NPLUG };
 /* bit k: plugin k is installed (synth.c; all set unless plugins.c's scan of the flash says otherwise) */
 extern volatile uint32_t synth_plugins;
@@ -22,7 +22,6 @@ static inline int plug_has(int k) { return (int)(synth_plugins >> k & 1u); }
 #define PLUG_SAMPLE   PLUG_PRAGMA(clang section text=".plug.sample.text" rodata=".plug.sample.rodata")
 #define PLUG_TULLE    PLUG_PRAGMA(clang section text=".plug.tulle.text" rodata=".plug.tulle.rodata")
 #define PLUG_LACE     PLUG_PRAGMA(clang section text=".plug.lace.text" rodata=".plug.lace.rodata")
-#define PLUG_GRAND    PLUG_PRAGMA(clang section text=".plug.grand.text" rodata=".plug.grand.rodata")
 #define PLUG_TARTAN   PLUG_PRAGMA(clang section text=".plug.tartan.text" rodata=".plug.tartan.rodata")
 #define PLUG_ACID     PLUG_PRAGMA(clang section text=".plug.acid.text" rodata=".plug.acid.rodata")
 #define PLUG_KIT      PLUG_PRAGMA(clang section text=".plug.kit.text" rodata=".plug.kit.rodata")
@@ -36,7 +35,6 @@ static inline int plug_has(int k) { return (int)(synth_plugins >> k & 1u); }
 #define PLUG_SAMPLE
 #define PLUG_TULLE
 #define PLUG_LACE
-#define PLUG_GRAND
 #define PLUG_TARTAN
 #define PLUG_ACID
 #define PLUG_KIT

@@ -142,7 +142,7 @@ says which (one name a line), and `LOOM_PLUGIN_LIST` overrides it for one build:
 
 ```
 ./build.sh                                        # the list in app/plugins.list
-LOOM_PLUGIN_LIST="knit grand acid kit" ./build.sh # these only
+LOOM_PLUGIN_LIST="knit acid kit" ./build.sh       # these only
 LOOM_PLUGIN_LIST=none ./build.sh                  # none
 python3 base/tools/fm1_install.py app/build/loom.fwsc
 python3 tools/loom_plugins.py list
@@ -150,8 +150,11 @@ python3 tools/loom_plugins.py install rayon
 python3 tools/loom_plugins.py uninstall tartan
 ```
 
-Plugins: knit, rayon, jacquard, bellows, braids (cane, voile), sample (sample, slice), tulle, lace, grand, tartan,
+Plugins: knit, rayon, jacquard, bellows, braids (cane, voile), sample (sample, slice), tulle, lace, tartan,
 acid, kit (drumline, d909, digisophie).
+
+Grand is not one of them: it is a plugin of its own file, `app/build/grand.lplug`, which you add from the plugins page
+or with `tools/loom_plugins.py install app/build/grand.lplug`. How to write your own: [PLUGINS.md](PLUGINS.md).
 
 - An engine that is not installed is not offered: not in the engine list, its presets and (without the drumline) the
   kits are left out, and a new project and random sounds keep to the installed ones. A saved project's track on a

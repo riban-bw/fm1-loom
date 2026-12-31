@@ -5036,7 +5036,7 @@ static void list_back(void)
  * synth.h's enum), its place in the picker is here (a new one before midi) */
 static const uint8_t EG_ORDER[NENGINE] = {EG_KNIT, EG_RAYON, EG_JACQUARD, EG_BELLOWS, EG_TARTAN, EG_CANE,
                                           EG_LACE, EG_VOILE, EG_SAMPLE, EG_SLICE, EG_TULLE, EG_MULTI, EG_DRUMLINE,
-                                          EG_ACID, EG_GRAND, EG_MIDI};
+                                          EG_ACID, EG_GRAND, EG_GRAND + 1, EG_GRAND + 2, EG_GRAND + 3, EG_MIDI};
 static int eg_offered(int e) { return (LOOM_CARD || e != EG_MULTI) && synth_has_engine(e); }
 static int eg_step(int e, int d)
 {

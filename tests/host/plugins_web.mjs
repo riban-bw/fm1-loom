@@ -5,9 +5,10 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { Link, HDR } from "../../app/web/samples/loom_samples.js";
-import { readPack, pluginInfo, installPlugin, removePlugin } from "../../app/web/plugins/plugins.js";
+import { readPack, pluginInfo, installPlugin, removePlugin, readPlug, addedInfo, addPlugin, removeAdded }
+  from "../../app/web/plugins/plugins.js";
 
-const [exe, packFile] = process.argv.slice(2);
+const [exe, packFile, plugFile] = process.argv.slice(2);
 const dev = spawn(exe, [], { stdio: ["pipe", "pipe", "inherit"] });
 let got = Buffer.alloc(0), waiting = null;
 dev.stdout.on("data", (d) => { got = Buffer.concat([got, d]); waiting?.(); });
@@ -28,20 +29,33 @@ function send(frame) {
 const link = new Link(input, { send });
 const restart = () => link.req(0, []);
 const pack = await readPack(new Uint8Array(readFileSync(packFile)));
-assert.equal(pack.plugs.length, 12);
+assert.equal(pack.plugs.length, 11);
 
 let i = await pluginInfo(link);
-assert.deepEqual([i.build, i.count, i.running, i.stored], [pack.build, 12, 0, 0]);
+assert.deepEqual([i.build, i.count, i.running, i.stored], [pack.build, 11, 0, 0]);
 for (const p of pack.plugs) await installPlugin(link, p);
 i = await pluginInfo(link);
-assert.deepEqual([i.running, i.stored], [0, 0xFFF], "stored, not running before a restart");
+assert.deepEqual([i.running, i.stored], [0, 0x7FF], "stored, not running before a restart");
 await restart();
-assert.equal((await pluginInfo(link)).running, 0xFFF);
+assert.equal((await pluginInfo(link)).running, 0x7FF);
 await assert.rejects(installPlugin({ retry: (c, a, ms) => (c === 49 ? Promise.resolve([0, 0]) : link.retry(c, a, ms)) },
                                    pack.plugs[0]), /in use/, "no write over a running plugin");
-await removePlugin(link, pack.plugs[8]);
+await removePlugin(link, pack.plugs[7]);
 i = await pluginInfo(link);
-assert.deepEqual([i.running, i.stored], [0xEFF, 0xEFF]);
+assert.deepEqual([i.running, i.stored], [0x77F, 0x77F]);
 await assert.rejects(readPack(new Uint8Array(100)), /not a plugin pack/);
+const plug = await readPlug(new Uint8Array(readFileSync(plugFile)));
+assert.deepEqual([plug.name, plug.engine, plug.abi], ["grand", 15, 1]);
+await addPlugin(link, plug);
+let x = await addedInfo(link);
+assert.deepEqual(x.plugs, [{ engine: 15, sector: x.area.length - 2, sectors: 2, running: false, name: "grand" }]);
+await addPlugin(link, plug);
+await restart();
+x = await addedInfo(link);
+assert.equal(x.plugs.length, 1);
+assert.equal(x.plugs[0].running, true);
+await assert.rejects(addPlugin(link, { ...plug, abi: 2 }), /interface/);
+await removeAdded(link, x.plugs[0]);
+assert.equal((await addedInfo(link)).plugs.length, 0);
 dev.stdin.end();
 console.log("plugins-web: ok");
