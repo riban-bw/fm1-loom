@@ -100,8 +100,12 @@ static const float CN_GAIN[NCANE] = {4.2f, 2.7f, 1.45f, 0.8f, 2.0f, 1.2f};
 /* what a voice of each model costs in the cores' split's units (an ordinary voice 4, ~1.1 % of a block a unit): as the
  * FM-1 measured them (tools/measure_load.sh 2026-10-18, two cores: cane's bell twice an ordinary voice, voile's choir
  * one and a half, the rest about one) */
+PLUG_END
 static const uint8_t CN_COST[NCANE] = {4, 4, 4, 5, 8, 5};
+PLUG_BRAIDS
+PLUG_END
 static const uint8_t VO_COST[NVOILE] = {4, 4, 6, 4};
+PLUG_BRAIDS
 static inline float bd_mtof(float n) { return 440.0f * fm_exp2f((n - 69.0f) * (1.0f / 12.0f)); }
 static inline float bd_note(float hz) { return 69.0f + 12.0f * fm_log2f(hz * (1.0f / 440.0f)); }
 /* a one-pole's coefficient k at 96 kHz moved to 44.1 kHz (the same cutoff) */

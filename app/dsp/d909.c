@@ -5,6 +5,8 @@
  * a uint32 phase, the distortions), its tanh table at half X0X's resolution. */
 #include "d909.h"
 #include "fastmath.h"
+#include "plug.h"
+PLUG_KIT
 
 #define D9_SR 44100.0f
 #define D9_MS (0.001f * D9_SR)                 /* samples per ms, as 9W9's `ms` */
@@ -294,7 +296,10 @@ static float d9_len(float ms, float lscale, int flags)   /* a decay with the kit
 enum { D9S_HH, D9S_RIDE, D9S_CRASH, ND9S };
 const uint8_t *(*d909_res_get)(uint32_t *len);
 const uint8_t *(*d909_card_get)(int s, uint32_t *len);
+PLUG_END
 static uint32_t d9s_rd32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+PLUG_KIT
+PLUG_END
 static const uint8_t *d9s_find(int s, uint32_t *n)   /* sample s's blocks and length, 0 when absent */
 {
     uint32_t len = 0, off, cnt;
@@ -315,6 +320,8 @@ static const uint8_t *d9s_find(int s, uint32_t *n)   /* sample s's blocks and le
     }
     return p + off;
 }
+PLUG_KIT
+PLUG_END
 int d909_res_ok(void)
 {
     uint32_t n;
@@ -324,6 +331,7 @@ int d909_res_ok(void)
             return 0;
     return 1;
 }
+PLUG_KIT
 /* the block's step 2^(e/2), over 32768 and the codes' bias of 16 taken out at the read */
 static const float d9s_step[32] = {
     3.05175781e-05f, 4.31583721e-05f, 6.10351562e-05f, 8.63167443e-05f, 1.22070312e-04f, 1.72633489e-04f,
@@ -759,3 +767,4 @@ int d909_render(d909_t *v, float *out, int n)
         out[i] = 0.0f;
     return v->mute > 0;
 }
+PLUG_END

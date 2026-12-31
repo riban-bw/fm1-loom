@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
+"""LOOM-8's firmware build with its engines as plugins (./build.sh runs this for the standard firmware).
+
+fm1-base's build (base/tools/build.py, not changed) is run with three things added: -DLOOM_PLUGINS=1,
+the app area ending at APP_END instead of 0x97000, and a linker script that puts each engine's sections
+in a slot of its own between APP_END and 0x97000. After the link each slot is written out as a plugin
+image, checked, and packed into app/build/NAME.plugins (tools/loom_plugins.py installs from it)."""
+import os
+import re
+import struct
+import subprocess
+import sys
+import zipfile
+import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "base" / "tools"))
+import build  # noqa: E402
+
+# the order is dsp/plug.h's PL_* (saved in each header)
+NAMES = ("knit", "rayon", "jacquard", "bellows", "braids", "sample", "tulle", "lace", "grand", "tartan", "acid", "kit")
+ENGINES = {"braids": "cane, voile", "sample": "sample, slice"}
+APP_END = int(os.environ.get("LOOM_APP_END", "0x7A000"), 0)
+DATA_LO = 0x97000
+SECTOR = 0x1000
+HDR = 32
+MAGIC = 0x31504C4C
+MARK = struct.pack("<2I", 0x4D4F4F4C, 0x44495550)
+
+
+def xip(off):
+    return 0x02000000 + off - 0x4000
+
+
+def tool(name, *args):
+    r = subprocess.run([str(build.open_tc() / name), *map(str, args)], capture_output=True, text=True)
+    if r.returncode:
+        raise SystemExit(f"plugins: {name} failed:\n{r.stderr}")
+    return r.stdout
+
+
+def section_sizes(objs):
+    """each plugin's bytes in the objects, with room for alignment between them"""
+    size = dict.fromkeys(NAMES, HDR)
+    for o in objs:
+        for line in tool("llvm-readelf", "-S", "--wide", o).splitlines():
+            m = re.match(r"\s*\[\s*\d+\]\s+\.plug\.(\w+)\.(?:text|rodata)\S*\s+\S+\s+\S+\s+\S+\s+([0-9a-f]+)"
+                         r"\s+\S+\s+\S*\s+\d+\s+\d+\s+(\d+)", line)
+            if m:
+                size[m[1]] += int(m[2], 16) + int(m[3])
+    return size
+
+
+def layout(objs):
+    """-> {name: (flash offset, slot bytes)}, whole sectors, one after another from APP_END"""
+    off, slots = APP_END, {}
+    for n, s in section_sizes(objs).items():
+        slots[n] = (off, (s + SECTOR - 1) // SECTOR * SECTOR)
+        off += slots[n][1]
+    used = off - APP_END
+    print(f"plugins  {used // 1024} KB of {(DATA_LO - APP_END) // 1024} KB (slots of whole 4 KB sectors)")
+    if off > DATA_LO:
+        raise SystemExit(f"plugins: {off - DATA_LO} B too many: a lower LOOM_APP_END (now {APP_END:#x})")
+    return slots
+
+
+def script(ld, slots):
+    text = ld.read_text()
+    out = []
+    for n, (off, size) in slots.items():
+        out.append(f"""    .plug_{n} {xip(off):#x} : {{ __plug_{n}_lo = .; . += {HDR};
+        KEEP(*(.plug.{n}.text .plug.{n}.text.*)) KEEP(*(.plug.{n}.rodata .plug.{n}.rodata.*)) }} > PLUG
+    __plug_{n}_hi = {xip(off) + size:#x};
+    ASSERT(SIZEOF(.plug_{n}) <= {size}, "plugin {n}: over its slot")""")
+    text, n1 = re.subn(r"MEMORY\s*\{", f"MEMORY\n{{\n    PLUG (rx) : ORIGIN = {xip(APP_END):#x}, "
+                       f"LENGTH = {DATA_LO - APP_END:#x}", text)
+    out.append(f'    ASSERT(_etext <= {xip(APP_END):#x}, "the firmware runs into the plugins")')
+    text, n2 = re.subn(r"\n\s*/DISCARD/", "\n" + "\n".join(out) + "\n    /DISCARD/", text)
+    if n1 != 1 or n2 != 1:
+        raise SystemExit(f"plugins: {ld.name}: MEMORY or /DISCARD/ not found")
+    dst = build.OUT / "app_plugins.ld"
+    dst.write_text(text)
+    return dst
+
+
+def check_refs(elf, slots):
+    """no plugin may reach into another; the core may reach into a plugin only at the places listed in
+    tools/plugin_refs.txt, each one behind a test that the plugin is installed"""
+    ranges = [(xip(o), xip(o) + s, n) for n, (o, s) in slots.items()]
+
+    def where(a):
+        return next((n for lo, hi, n in ranges if lo <= a < hi), None)
+
+    syms = []
+    for line in tool("llvm-nm", "-n", "--defined-only", elf).splitlines():
+        p = line.split()
+        if len(p) == 3 and p[1] not in "aA" and not p[2].startswith((".L", "__plug_")):
+            syms.append((int(p[0], 16), p[2]))
+    addrs = [a for a, _ in syms]
+
+    def name(a):
+        import bisect
+        i = bisect.bisect_right(addrs, a) - 1
+        return syms[i][1].split(".")[0] if i >= 0 else "?"
+
+    bad, used = [], set()
+    for line in tool("llvm-readelf", "-r", "--wide", elf).splitlines():
+        m = re.match(r"([0-9a-f]{8})\s+[0-9a-f]{8}\s+(\S+)\s+([0-9a-f]{8})\s+(\S+)(?:\s+([+-])\s+([0-9a-f]+))?", line)
+        if not m:
+            continue
+        at, target = int(m[1], 16), int(m[3], 16) + (int(m[6], 16) * (-1 if m[5] == "-" else 1) if m[6] else 0)
+        src, dst = where(at), where(int(m[3], 16))
+        if m[4].startswith("__plug_") or dst is None or dst == src:
+            continue
+        t = name(target if where(target) == dst else int(m[3], 16))
+        if src is not None:
+            bad.append(f"plugin {src} ({name(at)}) reaches into plugin {dst} ({t})")
+        else:
+            used.add((name(at), dst, t))
+    allowed = set()
+    for line in (ROOT / "tools" / "plugin_refs.txt").read_text().splitlines():
+        p = line.split("#")[0].split()
+        if p:
+            allowed.add(tuple(p))
+    bad += [f"the core ({a}) reaches into plugin {p} ({t}): not in tools/plugin_refs.txt"
+            for a, p, t in sorted(used) if (p, t) not in allowed]
+    if bad:
+        raise SystemExit("plugins:\n  " + "\n  ".join(sorted(set(bad))))
+
+
+def main():
+    args = set(sys.argv[1:])
+    if args & {"--host", "--web", "--rfm1"} or os.environ.get("LOOM_CARD") == "1":
+        if not args & {"--host", "--web"}:
+            (build.OUT / (build.NAME + ".plugins")).unlink(missing_ok=True)
+        return build.main()
+    build.app_end = lambda: APP_END
+    build.CFLAGS.append("-DLOOM_PLUGINS=1")
+    real_tc, real_app = build.tc, build.build_app
+    state = {}
+
+    def tc(name, *a, **kw):
+        a = list(a)
+        if name == "pi32v2/bin/ld" and any(str(x) == str(build.OUT / (build.NAME + ".elf")) for x in a):
+            i = a.index("-T") + 1
+            state["slots"] = layout([x for x in a if str(x).endswith(".o")])
+            a[i] = script(Path(a[i]), state["slots"])
+            a[:0] = ["--emit-relocs", "--no-check-sections"]
+        return real_tc(name, *a, **kw)
+
+    def build_app():
+        img, *rest = real_app()
+        elf, slots = build.OUT / (build.NAME + ".elf"), state["slots"]
+        check_refs(elf, slots)
+        bodies = {}
+        for n, (off, size) in slots.items():
+            f = build.OUT / f"plug_{n}.bin"
+            f.unlink(missing_ok=True)
+            tool("llvm-objcopy", "-O", "binary", "-j", f".plug_{n}", elf, f)
+            raw = f.read_bytes()
+            f.unlink()
+            if len(raw) <= HDR:
+                raise SystemExit(f"plugins: {n} is empty")
+            bodies[n] = raw[HDR:]
+        ident = zlib.crc32(img + b"".join(bodies.values()))
+        at = img.find(MARK)
+        if at < 0 or img.find(MARK, at + 1) >= 0:
+            raise SystemExit("plugins: plug_expect not found (once) in the image")
+        img = img[:at + 8] + struct.pack("<I", ident) + img[at + 12:]
+        (build.OUT / (build.NAME + ".bin")).write_bytes(img)
+        pack = build.OUT / (build.NAME + ".plugins")
+        with zipfile.ZipFile(pack, "w", zipfile.ZIP_DEFLATED) as z:
+            lines = [f"build {ident:08X}"]
+            for i, (n, body) in enumerate(bodies.items()):
+                head = struct.pack("<5I", MAGIC, i, ident, len(body), zlib.crc32(body)).ljust(HDR, b"\0")
+                blob = head + body
+                off, size = slots[n]
+                if any(blob[s + 0xF06:s + 0xF08] == b"AT" for s in range(0, len(blob), SECTOR)):
+                    raise SystemExit(f"plugins: {n} holds an update record's mark at 0xF06 of a sector")
+                z.writestr(f"{n}.bin", blob)
+                lines.append(f"{i} {n} {len(blob)} {size} {ENGINES.get(n, n)}")
+                print(f"plugin   {n:9} {len(blob):6} B  at {off:#x} ({size // 1024} KB)")
+            z.writestr("index.txt", "\n".join(lines) + "\n")
+        print(f"plugins  {pack}  build {ident:08X}")
+        return (img, *rest)
+
+    build.tc, build.build_app = tc, build_app
+    return build.main()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

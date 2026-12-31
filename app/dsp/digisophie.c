@@ -10,6 +10,8 @@
  * Sophie's drive and filter: its stock AMP and filter stages own those jobs.
  */
 #include "digisophie.h"
+#include "plug.h"
+PLUG_KIT
 
 #define Q15 32767
 
@@ -390,3 +392,4 @@ void ds_fold_block(int32_t *out, uint32_t n, uint8_t amount)
         out[i] = ((folded * level) >> 8) * 65536;
     }
 }
+PLUG_END

@@ -13,6 +13,7 @@
 #pragma once
 #include <stdint.h>
 #include "efx.h"
+#include "plug.h"
 #include "sample.h"
 
 #define SY_SR 44100.0f
@@ -136,6 +137,7 @@ void tartan_voices(const uint8_t *par, float *semis, float *lvl, float *pan);   
 #define NVOILE 4
 #define CN_SLOTS 5                                   /* (4 until 2026-11-27: three lace tracks stole a note a step) */
 #define CN_LEN 1536
+int synth_has_engine(int e);
 static inline int eg_synth(int e) { return e >= 0 && e < NENGINE && e != EG_DRUMLINE && e != EG_MIDI; }   /* a voice
                                                                                                          * engine */
 enum { SM_ONESHOT, SM_LOOP, SM_REVERSE, SM_PINGPONG, NSM };   /* the sample engine's modes (TP_E4) */

@@ -11,6 +11,8 @@
  * (pot ranges) and src/dsp/drive.h (Soft / RAT). */
 #include "bass303.h"
 #include "fastmath.h"
+#include "plug.h"
+PLUG_ACID
 
 #define FSO (BASS303_SR * (float)BASS303_OS)    /* oversampled rate */
 
@@ -97,12 +99,14 @@ static void env_tables(bass303_t *b)
     }
 }
 
+PLUG_END
 BASS303_COLD float bass303_cutoff_hz(int v)
 {
     if (v >= 64)                                             /* the stock 303: 314 * 2^(n log2(2394/314)) */
         return 314.0f * c_exp2f((float)v * (2.930586688f / 127.0f));
     return 60.0f * c_exp2f((float)v * (3.864561240f / 64.0f));  /* 60 Hz .. the stock 873.98 Hz at 64 */
 }
+PLUG_ACID
 
 /* Open303::calculateEnvModScalerAndOffset, the measured mapping */
 static void calc_envmod(bass303_t *b)
@@ -1047,3 +1051,4 @@ void bass303_render(bass303_t *b, float *out, int n)
         b->quiet = 0;
     }
 }
+PLUG_END

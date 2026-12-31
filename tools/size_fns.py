@@ -409,6 +409,14 @@ def main(src, dst, unit=None):
     if os.environ.get("XY_SIZE") == "0":
         Path(dst).write_text(ir)
         return 0
+    # an engine plugin's functions (dsp/plug.h) are taken out of their sections for the passes, which
+    # would otherwise treat them as placed code and decide differently, and put back at the end
+    plugs = {}
+
+    def unplace(m):
+        plugs[IR_DEF.match(m[0]).group(1)] = m[2]
+        return m[1] + m[3]
+    ir = re.sub(r'^(define [^\n]*?)( section "\.plug\.[^"]*")([^\n]*\{)$', unplace, ir, flags=re.M)
     funcs, glob = ir_bodies(ir)
     if unit:
         names, hot = set(COLD[unit]), set()
@@ -518,6 +526,13 @@ def main(src, dst, unit=None):
         a = groups[g] if g in groups else 'nounwind "no-builtins"'
         ir += f"\nattributes #{new} = {{ noinline {a} }}\n"
     ir = ram_far.place(ir, unit)       # (the functions run from RAM, and the calls to and from them)
+
+    def replace_plug(m):
+        sect = plugs.get(IR_DEF.match(m[0]).group(1))
+        if not sect or " section " in m[0]:
+            return m[0]
+        return re.sub(r"((?: align \d+)?(?: !dbg !\d+)? \{)$", lambda t: sect + t[1], m[0])
+    ir = re.sub(r"^define [^\n]*\{$", replace_plug, ir, flags=re.M)
     Path(dst).write_text(ir)
     if unit:
         opt_note = f", {len(opt_pick)} at -Os" if opt_pick else ""

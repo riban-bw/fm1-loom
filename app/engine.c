@@ -118,8 +118,11 @@ static uint8_t pool_fresh;                        /* blocks the pool starts over
 /* the engine's parameter copy (drumlines, FX read it; locks override it) and the project's
  * contiguous array (app.h proj_par: the synth and the sequencer read that one) */
 static uint8_t epar[NALLTRK][NTP];
+#define DRUM_ON(t) (eng_drum[t] && plug_has(PL_KIT))
 static void dl_init(int t)                                 /* track t's unit set up again for its kit */
 {
+    if (!plug_has(PL_KIT))
+        return;
     drumline_init(DL(t), epar[t]);
     drumline_cs(DL(t), dl_slot[t]);                        /* (its sample caches' card streams: the unit's own) */
 }
@@ -468,7 +471,7 @@ static void dl_filter_update(int t)
 {
     const uint8_t *p = epar[t];
     int type = p[TP_FTYPE], locut = p[TP_CUT], comp = p[TP_RES], drive = p[TP_FENV], hicut = p[TP_KTRK];
-    if (!eng_drum[t])
+    if (!DRUM_ON(t))
         return;
     if (dl_punch_hp[t]) {
         if (type != FT_DYNAMIC) {                           /* neutral: only the low cut acts */
@@ -481,7 +484,8 @@ static void dl_filter_update(int t)
         if (locut < PUNCH_HP)
             locut = PUNCH_HP;
     }
-    drumline_filter(DL(t), type, locut, comp, drive, hicut);
+    if (plug_has(PL_KIT))
+        drumline_filter(DL(t), type, locut, comp, drive, hicut);
 }
 volatile uint8_t eng_kit_silent;
 static void dl_rehome(void)                                /* a freed unit to the first kit track without one; the
@@ -489,7 +493,7 @@ static void dl_rehome(void)                                /* a freed unit to th
 {
     uint8_t m = 0;
     for (int t = 0; t < NTRK; t++)
-        if (epar[t][TP_ENGINE] == EG_DRUMLINE && !eng_drum[t]) {
+        if (epar[t][TP_ENGINE] == EG_DRUMLINE && plug_has(PL_KIT) && !eng_drum[t]) {
             if (dl_take(t)) {
                 eng_drum[t] = 1;
                 dl_init(t);
@@ -539,20 +543,20 @@ static void apply_param(int trk, int param, int val)       /* ISR: C_PARAM */
     if (trk < NTRK && (param == TP_ENGINE || (epar[trk][TP_ENGINE] == EG_MIDI && midi_cc_of(param) >= 0)))
         midi_cc_forget(trk);                                /* (a new engine, a knob's new CC: its next move goes out) */
     if (trk < NTRK && param == TP_ENGINE) {
-        int drum = val == EG_DRUMLINE;
-        if (drum != eng_drum[trk]) {                        /* the track changes kind: silence, then a fresh unit */
+        int drum = val == EG_DRUMLINE && plug_has(PL_KIT);
+        if (drum != DRUM_ON(trk)) {                        /* the track changes kind: silence, then a fresh unit */
             synth_all_off(SY, trk);
-            if (eng_drum[trk])
+            if (DRUM_ON(trk))
                 drumline_choke(DL(trk));
             dl_drop(trk);
             eng_drum[trk] = (uint8_t)(drum && dl_take(trk));
-            if (eng_drum[trk]) {
+            if (DRUM_ON(trk)) {
                 dl_init(trk);
                 dl_filter_update(trk);
             }
             dl_rehome();
         }
-    } else if (trk < NTRK && eng_drum[trk] && is_filter_param(param) && !locked) {
+    } else if (trk < NTRK && DRUM_ON(trk) && is_filter_param(param) && !locked) {
         dl_filter_update(trk);
     } else if (trk == AUX_BRAIN && param == TP_E4) {
         seq.brain_link = (uint8_t)(val > NTRK ? NTRK : val);   /* the linked track 1..8, 0 none */
@@ -570,13 +574,13 @@ static void apply_all(int trk)                             /* ISR: C_ALL (a load
     if (trk < NTRK)
         midi_cc_forget(trk);
     if (trk < NTRK) {
-        int drum = ppar[trk][TP_ENGINE] == EG_DRUMLINE;
+        int drum = ppar[trk][TP_ENGINE] == EG_DRUMLINE && plug_has(PL_KIT);
         synth_all_off(SY, trk);
-        if (eng_drum[trk])
+        if (DRUM_ON(trk))
             drumline_choke(DL(trk));
         dl_drop(trk);
         eng_drum[trk] = (uint8_t)(drum && dl_take(trk));
-        if (eng_drum[trk]) {
+        if (DRUM_ON(trk)) {
             dl_init(trk);
             dl_filter_update(trk);
         }
@@ -634,7 +638,7 @@ static void s_note_on(void *x, int trk, int note, int vel, int glide_ms, uint32_
 {
     (void)x;
     PROF_T(pn);
-    if (trk < 0 || trk >= NTRK || eng_drum[trk])
+    if (trk < 0 || trk >= NTRK || DRUM_ON(trk))
         return;
     if (epar[trk][TP_ENGINE] == EG_MIDI)
         mm_t[trk] = 0.0f;                              /* (its LFO's fade starts again: midi_mods) */
@@ -653,16 +657,16 @@ static void s_ghost(void *x, int trk, int sound, int vel)   /* a muted track's s
         return;
     if ((uint8_t)vel > eng_ghost[trk])             /* (Mix: a muted track's meter shows it in grey) */
         eng_ghost[trk] = (uint8_t)vel;
-    if (eng_drum[trk] && sound >= 0 && sound < NDRUM)
+    if (DRUM_ON(trk) && sound >= 0 && sound < NDRUM)
         pump_drum(trk, sound, vel);
-    else if (!eng_drum[trk])
+    else if (!DRUM_ON(trk))
         eng_master_key(PB_T1 + trk, vel, 0);
 }
 static void s_note_off(void *x, int trk, uint32_t tag)
 {
     (void)x;
     PROF_T(pn);
-    if (trk >= 0 && trk < NTRK && !eng_drum[trk])
+    if (trk >= 0 && trk < NTRK && !DRUM_ON(trk))
         synth_note_off(SY, trk, tag);
     PROF_ADD(PR_NOTE, pn);
 }
@@ -671,7 +675,7 @@ static void s_drum(void *x, int trk, int sound, int vel, int pitch_semi, int sho
 {
     (void)x;
     PROF_T(pn);
-    if (trk < 0 || trk >= NTRK || !eng_drum[trk] || sound < 0 || sound >= NDRUM)
+    if (trk < 0 || trk >= NTRK || !DRUM_ON(trk) || sound < 0 || sound >= NDRUM)
         return;
     drumline_hit(DL(trk), sound, vel, pitch_semi + glfo_kit_semis(trk, sound), short_gate, long_tail || perf_tail[trk]);
 #ifdef PLAT_HOST
@@ -686,7 +690,7 @@ static void s_drum(void *x, int trk, int sound, int vel, int pitch_semi, int sho
 static void s_drum_off(void *x, int trk, int sound)    /* the key or the step ends: gated and loop modes stop */
 {
     (void)x;
-    if (trk < 0 || trk >= NTRK || !eng_drum[trk] || sound < 0 || sound >= NDRUM)
+    if (trk < 0 || trk >= NTRK || !DRUM_ON(trk) || sound < 0 || sound >= NDRUM)
         return;
     drumline_release(DL(trk), sound);
 }
@@ -717,7 +721,7 @@ static void s_lock(void *x, int trk, int param, int val)
     }
     if (trk < 0 || trk >= NALLTRK || param < 0 || param >= NTP)
         return;
-    if (trk < NTRK && !eng_drum[trk]) {
+    if (trk < NTRK && !DRUM_ON(trk)) {
         synth_lock(SY, trk, param, val);               /* the synth reads the project's par: it overlays itself */
         if (epar[trk][TP_ENGINE] == EG_MIDI)           /* a MIDI track's knob: the lock's value out, or its own again */
             midi_knob_cc(trk, param, val == LOCK_NONE ? epar[trk][param] : val);
@@ -743,7 +747,7 @@ int engine_live(int trk, int param)
 {
     if (trk < 0 || trk >= NALLTRK || param < 0 || param >= NTP)
         return -1;
-    if (trk < NTRK && !eng_drum[trk])
+    if (trk < NTRK && !DRUM_ON(trk))
         return synth_lock_value(SY, trk, param);
     return lock_on[trk][param >> 3] >> (param & 7) & 1u ? epar[trk][param] : -1;
 }
@@ -823,7 +827,7 @@ static void midi_mods(uint32_t n)
     if ((frames += n) < 256u)
         return;
     for (int t = 0; t < NTRK; t++)
-        if (eng_drum[t] || epar[t][TP_ENGINE] != EG_MIDI)
+        if (DRUM_ON(t) || epar[t][TP_ENGINE] != EG_MIDI)
             mm_on[t] = 0;                                /* (another engine now: nothing of ours to put back) */
         else
             any = 1;
@@ -841,7 +845,7 @@ static __attribute__((noinline)) void midi_mods_run(float dt)
         synth_mlfo_t m;
         float koff[8] = {0}, bend = 0.0f, gain = 1.0f, pan = 0.0f, lenv = 1.0f, range;
         int on = 0;
-        if (eng_drum[t] || epar[t][TP_ENGINE] != EG_MIDI)
+        if (DRUM_ON(t) || epar[t][TP_ENGINE] != EG_MIDI)
             continue;
         mm_t[t] += dt;
         range = (float)tp_bend_semi(epar[t][TP_BEND]);
@@ -1161,7 +1165,7 @@ static void perf_tick(uint32_t n)
     vib = (punch_d | punch_m) >> PX_WARBLE & 1u ? fm_sin_turns(vib_ph) : 0.0f;
     for (t = 0; t < NTRK; t++) {
         perf_t *p = synth_perf(SY, t);
-        int drum = eng_drum[t], slice = epar[t][TP_ENGINE] == EG_SLICE, perc = drum || seq_is_perc(&seq, t);
+        int drum = DRUM_ON(t), slice = epar[t][TP_ENGINE] == EG_SLICE, perc = drum || seq_is_perc(&seq, t);
         uint32_t m = perc ? punch_d : punch_m;
         int mute = (int)((m >> PX_MUTE) & 1u), pan_on = (int)((m >> PX_PAN) & 1u);
         int filt = (int)((m >> PX_WARBLE) & 1u), tail = (int)((m >> PX_RING) & 1u), pan;
@@ -1297,7 +1301,7 @@ static __attribute__((noinline)) void drain_run(void)
             synth_choke_all(SY);
             for (t = 0; t < NTRK; t++) {
                 seq_key_all_off(&seq, t);
-                if (eng_drum[t])
+                if (DRUM_ON(t))
                     drumline_choke(DL(t));
                 bend_c[t] = 0;
             }
@@ -1559,7 +1563,7 @@ static __attribute__((noinline)) void heal(void)
     eng_heals++;
     synth_cut(SY);
     for (t = 0; t < NTRK; t++)
-        if (eng_drum[t]) {
+        if (DRUM_ON(t)) {
             dl_init(t);
             dl_filter_update(t);
         }
@@ -1769,7 +1773,7 @@ static uint32_t split_at(int extra2, int top)          /* voices [0, top) shared
 {
     int pre[NVOICE + 1], i, k, t, drum = 0, best = top / 2, cost = 1 << 30;
     for (t = 0; t < NTRK; t++)
-        if (eng_drum[t]) {
+        if (DRUM_ON(t)) {
             int nv = drumline_voices(DL(t));
             if (nv)
                 drum += 1 + 2 * nv + (epar[t][TP_CTYPE] != EF_OFF && epar[t][TP_CMIX]) +
@@ -1914,7 +1918,7 @@ static void render_drums(uint32_t n, float *d1, float *d2)
     for (t = 0; t < NTRK; t++) {
         float g, gl, gr, dry;
         int rumble;
-        if (!eng_drum[t] || !synth_slots_ring(SY, t, drumline_sounding(DL(t)), n))
+        if (!DRUM_ON(t) || !synth_slots_ring(SY, t, drumline_sounding(DL(t)), n))
             continue;                                     /* (silent, its slots rung out) */
         PROF_T(pt1);
         zerof(tl, n);
@@ -2123,7 +2127,7 @@ static void render_sub(uint32_t n, uint32_t at)
     {
         uint32_t dm = 0;                                  /* the synth tracks in the drums group (seq: a slice track's) */
         for (t = 0; t < NTRK; t++)
-            dm |= (uint32_t)(!eng_drum[t] && seq_is_perc(&seq, t)) << t;
+            dm |= (uint32_t)(!DRUM_ON(t) && seq_is_perc(&seq, t)) << t;
         synth_drum_tracks(SY, dm);
         synth_prepare(SY, n);                             /* the shared per-chunk values, before either core renders */
         ws_n = synth_order(SY, ws_ord);
@@ -2325,7 +2329,7 @@ static __attribute__((noinline)) void glfo_kits_run(int on)
     for (int t = 0; t < NTRK; t++)
         for (int k = 0; k <= NDRUM; k++) {
             int want = -1;
-            if (on && eng_drum[t] && (route >> t & 1)) {
+            if (on && DRUM_ON(t) && (route >> t & 1)) {
                 if (k == NDRUM)
                     want = dest == GD_CHAR ? TP_CAMT : -1;
                 else if (DPD[dest] != 0xFF && (!snd || snd == k + 1))
@@ -2697,7 +2701,7 @@ void engine_init(patterns_t *P, uint8_t (*par)[NTP])
         dl_punch_hp[t] = 0;
         perf_pan_base[t] = 0;
         eng_drum[t] = (uint8_t)(par[t][TP_ENGINE] == EG_DRUMLINE && dl_take(t));
-        if (eng_drum[t]) {
+        if (DRUM_ON(t)) {
             dl_init(t);
             dl_filter_update(t);
         }

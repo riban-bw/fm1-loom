@@ -235,6 +235,9 @@ static uint32_t sb_page(uint32_t off, uint32_t len)
 }
 
 /* a frame (between F0 and F7): 1 = ours, answered */
+#if LOOM_PLUGINS
+#include "plugins.c"
+#endif
 static int smp_frame(const uint8_t *p, uint32_t n)
 {
     static const uint8_t ours[3] = {SB_HDR0, SB_HDR1, SB_HDR2};
@@ -261,6 +264,11 @@ static int smp_frame(const uint8_t *p, uint32_t n)
     case SB_PING:
         rp_byte(0);
         break;
+#if LOOM_PLUGINS
+    case PL_INFO: case PL_ERASE: case PL_WRITE: case PL_END:
+        plug_frame(cmd, a, na);
+        break;
+#endif
 #if LOOM_DIAG                                         /* (development builds only: diag.h) */
     case SB_PROF: {
         uint32_t part = na ? a[0] & 63u : 0u, v[2 + 2 * ENG_PROF_N + 7], nv = 0;

@@ -124,6 +124,33 @@ sector above it only for an update record, which the bank never holds: `tools/sa
 a third window, 0x93000..0x96FFF (16 KB), which the app has since; a bank made then still plays when its data fits
 the two windows.
 
+## Engine plugins
+
+The standard firmware (`./build.sh`) ships its engines as plugins, loaded onto the FM-1 over USB without reflashing.
+MIDI and multi stay built in. The simulator, the browser emulator and the card build have every engine built in.
+
+```
+python3 base/tools/fm1_install.py app/build/loom.fwsc   # the firmware first
+python3 tools/loom_plugins.py install all               # then the engines
+python3 tools/loom_plugins.py list
+python3 tools/loom_plugins.py install grand acid
+python3 tools/loom_plugins.py uninstall tartan
+```
+
+Plugins: knit, rayon, jacquard, bellows, braids (cane, voile), sample (sample, slice), tulle, lace, grand, tartan,
+acid, kit (drumline, d909, digisophie).
+
+- A new FM-1 install has no engines until you install them. A track whose engine is not installed is silent.
+- An install takes effect after the FM-1 is switched off and on. An uninstall stops the engine at once.
+- `app/build/loom.plugins` only works with the firmware from the same build. After a firmware update, install the
+  plugins again.
+- The web installer does not install plugins.
+
+The plugins live in flash from `LOOM_APP_END` (0x7A000) to 0x97000, one slot of whole 4 KB sectors each, so the user
+sample bank keeps all 200 KB. This ends the app area below the 0x93000 that fm1-base supports
+(`tools/plugin_build.py` overrides it). The plugin code runs from the plain XIP window. Neither has been tried on an
+FM-1 yet.
+
 ## A development build with mirroring
 
 Releases have no screen mirroring (since 0.19: its RAM went to tulle's grains). To work with the screen on a computer,

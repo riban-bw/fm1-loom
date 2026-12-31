@@ -41,6 +41,8 @@
 #include "fastmath.h"
 #include "digisophie.h"
 #include "d909.h"
+#include "plug.h"
+PLUG_KIT
 
 #define SR SY_SR
 #define CR SY_CHUNK                   /* pan / volume / sends re-read this often */
@@ -84,8 +86,11 @@ NAMES(SPH_MODEL_N, 7, "fuse", "stack", "split", "shard", "pipe", "boom", "kick")
 NAMES(CLANG_MODEL_N, 4, "fuse", "boom", "pipe", "shard");
 NAMES(DM9_SHAPE_N, 7, "diode", "clip", "sat", "fuzz", "pdist", "fold", "crush");   /* (9W9's dists) */
 NAMES(DM9_SIZE_N, 3, "low", "mid", "high");
+PLUG_END
 const uint8_t DM_NKNOB[] = {4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 7, 7, 7, 3, 7, 6, 7, 3, 8, 8, 7, 6, 6, 3, 4, 4, 4, 4, 4};
+PLUG_KIT
 _Static_assert(sizeof DM_NKNOB == NDM, "a knob count for each model");
+PLUG_END
 /* the kit tuned to C (the pitch knobs, from start()'s mappings; measured by tests/host/drumline_test.c):
  *   kick   82: 16 Hz x 2^(82/127 x 2.5)       = 49.0 Hz  G1      length 42: -60 dB at about 0.17 s
  *   snare  79: 90 Hz x 2^(79/127 x 1.8)       = 195.6 Hz G3      wires 84 (was 64)
@@ -113,6 +118,8 @@ const uint8_t DM_DEFAULT[NDM][4] = {
     [DM_909CH] = {64, 84, 0, 0},     [DM_909OH] = {64, 97, 0, 0},     [DM_909RIDE] = {64, 108, 0, 0},
     [DM_909CRASH] = {64, 108, 0, 0},
 };
+PLUG_KIT
+PLUG_END
 /* knobs 5..8 (a model with more than four) */
 const uint8_t DM_DEFAULT2[NDM][4] = {
     [DM_XKICK] = {13, 15, 23}, [DM_XSNARE] = {97, 15, 23}, [DM_XHAT] = {117, 15, 23},
@@ -121,6 +128,7 @@ const uint8_t DM_DEFAULT2[NDM][4] = {
     [DM_SOPHIE] = {3, 23, 82, 38},                  /* shard, feedback 18, sweep 28, crush 30 */
     [DM_909KICK] = {0, 0, 0}, [DM_909SNARE] = {36, 0}, [DM_909TOM] = {41, 0},
 };
+PLUG_KIT
 NAMES(PM_NAME, NPM, "one-shot", "gated", "loop", "choke 1", "choke 2", "choke 3");
 NAMES(DL_SOUND_NAME, DL_NSOUND, "kick", "snare", "hat", "open", "clap", "ltom", "htom", "conga",
                                 "shaker", "string", "fm");
@@ -132,6 +140,7 @@ NAMES(DL_SOUND_NAME, DL_NSOUND, "kick", "snare", "hat", "open", "clap", "ltom", 
  * its sends to FX 1 and FX 2 (a little room on the clap and the fm key; the rest dry) */
 #define VOL0 76
 #define KEYN 0, 0, 127, 0, 127, 0, 64, 0, DF_OFF
+PLUG_END
 const uint8_t DL_DEFAULT_KIT[DL_NSOUND][DP_N] = {
     {DM_KICK, 82, 42, 64, 64, 0, 64, VOL0, PM_ONESHOT, KEYN, 0, 0},
     {DM_SNARE, 79, 40, 84, 64, 0, 64, VOL0, PM_ONESHOT, KEYN, 0, 0},
@@ -145,6 +154,7 @@ const uint8_t DL_DEFAULT_KIT[DL_NSOUND][DP_N] = {
     {DM_RESO, 36, 70, 70, 100, 0, 50, VOL0, PM_ONESHOT, KEYN, 0, 0},
     {DM_FM, 103, 100, 46, 15, 0, 64, VOL0, PM_ONESHOT, KEYN, 0, 12},
 };
+PLUG_KIT
 volatile uint8_t drumline_hitv[DL_NSOUND];
 
 /* a model's length range, seconds to -60 dB at the length knob's ends, and its trim (the balanced gain) */
@@ -2171,3 +2181,4 @@ int drumline_voices(const drumline_t *d)
         n += d->v[i].on != 0;
     return n;
 }
+PLUG_END

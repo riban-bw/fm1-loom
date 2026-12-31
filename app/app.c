@@ -38,7 +38,9 @@ _Static_assert(SMP_REG0 >= 0xC1000u && SMP_REG0 + SMP_REG0_SIZE <= 0xDC000u && S
                "the user sample bank's first window between the project slots and the panel calibration");
 _Static_assert(SMP_REG1 == PLAT_XDATA1_LO && SMP_REG1 + SMP_REG1_SIZE == PLAT_XDATA1_HI,
                "the user sample bank's other window: fm1-base's extra window XDATA1, whole (plat.h)");
+#if !LOOM_PLUGINS
 _Static_assert(PLAT_XDATA0_LO == PLAT_XDATA0_HI, "no XDATA0: the app area reaches 0x97000 (fm1.toml app_end)");
+#endif
 _Static_assert(SMP_HDR_USED <= SMP_BANK_HDR, "the bank's entries fit its header");
 
 /* no store object (the calibration, the presets, the projects: APP_STORE_MAP, two sectors each) in a window of the
@@ -79,6 +81,9 @@ static uint8_t boot_none;                           /* the flash had no project 
 #endif
 void app_init(void)
 {
+#if LOOM_PLUGINS
+    plug_boot();                                     /* which engines are in the flash */
+#endif
 #ifndef PLAT_HOST
     plat_loom_init();
     if (plat_cache_ram()->status != PLAT_CR_OK)    /* its test failed: the objects there (app.h LOOM_CR) are not RAM.

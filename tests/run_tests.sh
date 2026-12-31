@@ -38,6 +38,9 @@ run sample-bank sh -c "'$PY' tools/loom_samples.py build build/gen/user_bank.bin
     'sweep two=build/gen/wav/sweep.wav:57' && '$PY' tools/loom_samples.py syx build/gen/user_bank.syx \
     'piano two=build/gen/wav/piano.wav:60%16k' 'sweep two=build/gen/wav/sweep.wav:57'"
 run bank-tool "$PY" tests/host/bank_test.py
+# the engine plugins: installed and uninstalled against a flash of the test's own; the DSP without them
+run plugins "$PY" tests/host/plugins_test.py
+run plugins-mute sh tests/host/plugins_mute_test.sh
 # every loop over the lanes looked at with a track's slice points in one (pattern.h LANE_CUTS)
 run lane-loops "$PY" tests/host/lane_loops_test.py
 # a bank with slice points of its own (tests/scenarios/customslice.xy): "cut" (five uneven slices) and "plain" (none)
@@ -92,11 +95,17 @@ else
     echo "  skip dsp-hash (no reference: tests/host/dsp_hash.sh save, before a change)"
 fi
 # the update path, against LOOM-8's package (fm1-base's tests; ./build.sh first)
+# the plugin build's app area ends lower (tools/plugin_build.py APP_END): the loader test is built for it
+APP_HI=0x93000
+[ -f $B/loom.plugins ] && APP_HI=${LOOM_APP_END:-0x7A000}
 if [ -f $B/loom.fwsc ]; then
     run ota-entry sh -c "$CC -w -o $OUT/ota_test base/tests/ota_test.c && $OUT/ota_test $B/loom.fwsc"
     run update-loader sh -c "head -c 200000 $B/loom.bin > $OUT/old_app.bin && \
         $PY base/tools/fm1pkg_make.py $OUT/old_app.bin $B/loader/ota.bin $OUT/old.fwsc >/dev/null && \
-        $CC -w -o $OUT/ldr_test base/tests/ldr_test.c && $OUT/ldr_test $OUT/old.fwsc $B/loom.fwsc"
+        sed -e '/app area == the new/s/0x93000/FL_APP_END/' -e '/off + n > 0x93000u/s/0x93000u/FL_APP_END/' \
+            base/tests/ldr_test.c > $OUT/ldr_test.c && \
+        $CC -w -iquote base/tests -DFL_APP_END=${APP_HI}u -o $OUT/ldr_test $OUT/ldr_test.c && \
+        $OUT/ldr_test $OUT/old.fwsc $B/loom.fwsc"
 else
     echo "  skip update path (no $B/loom.fwsc: ./build.sh)"
 fi

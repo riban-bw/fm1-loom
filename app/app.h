@@ -2,6 +2,9 @@
 /* LOOM-8: the project (everything that is saved), the app's entry points and its half of the contract with fm1-base
  * (base/device/unity.c, base/host/plat_host.c). Included first by fm1-base's unity build and by its simulator. */
 #pragma once
+#ifndef LOOM_PLUGINS
+#define LOOM_PLUGINS 0
+#endif
 #include <stdint.h>
 #define GET_SOUNDS "install sounds: bit.ly/fm1-loom8"   /* (our site: its installer adds LOOM-8's own sounds and what
                                                   * the resource region lacks; the hub's writes the package alone. From its

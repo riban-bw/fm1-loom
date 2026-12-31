@@ -30,6 +30,7 @@
 #include "fastmath.h"
 #include "drumline.h"
 #include "sample.h"
+#include "plug.h"
 #include "wavetables.h"
 #if FM1B_SD
 #include "cards/cstream.h"
@@ -465,6 +466,14 @@ static void cn_init(voice_t *v);
 static void lc_init(voice_t *v);
 static void gp_init(voice_t *v);
 static void vo_init(voice_t *v);
+volatile uint32_t synth_plugins = 0xFFFFFFFFu;
+static const uint8_t EG_PLUG[NENGINE] = {
+    [EG_KNIT] = PL_KNIT, [EG_RAYON] = PL_RAYON, [EG_JACQUARD] = PL_JACQUARD, [EG_BELLOWS] = PL_BELLOWS,
+    [EG_CANE] = PL_BRAIDS, [EG_VOILE] = PL_BRAIDS, [EG_SAMPLE] = PL_SAMPLE, [EG_SLICE] = PL_SAMPLE,
+    [EG_DRUMLINE] = PL_KIT, [EG_MIDI] = NPLUG, [EG_ACID] = PL_ACID, [EG_TULLE] = PL_TULLE, [EG_LACE] = PL_LACE,
+    [EG_TARTAN] = PL_TARTAN, [EG_MULTI] = NPLUG, [EG_GRAND] = PL_GRAND};
+static inline int eg_here(int e) { return EG_PLUG[e] == NPLUG || plug_has(EG_PLUG[e]); }
+int synth_has_engine(int e) { return e >= 0 && e < NENGINE && eg_here(e); }
 static void eng_init(voice_t *v)
 {
     int i;
@@ -474,6 +483,8 @@ static void eng_init(voice_t *v)
     for (i = 0; i < SMP_NXF; i++)                /* (a crossfade it held: free) */
         if (smp_xo[i] == v->vi)
             smp_xo[i] = NVOICE;
+    if (!eg_here(v->engine))
+        return;
     if (v->engine == EG_BELLOWS)
         for (i = 0; i < 6; i++)
             v->o[i * 2] = 1.0f;                  /* the rotating phasors start at 1 + 0i */
@@ -546,6 +557,7 @@ static const int8_t *wt_tab(int t, int *nf)      /* table t's frames (WT_N each)
     *nf = w ? WT_NFRAME : 2;
     return w ? w + (t < 0 ? 0 : t) * (WT_NFRAME * WT_N) : WT_BASIC[0];
 }
+PLUG_JACQUARD
 static void wt_prep(voice_t *v)
 {
     cfg_t *c = &v->c;
@@ -594,6 +606,7 @@ static __attribute__((noinline)) void wt_run(voice_t *v, float *xl, float *xr, i
     v->o[1] = mp;
 }
 
+PLUG_END
 _Static_assert(WT_FRAMES == WT_NFRAME, "synth.h's WT_FRAMES");
 float wt_value(int t, float scan, float ph)
 {
@@ -629,6 +642,7 @@ const float RO_RATIO[RO_NRATIO] = {0.5f, 1.0f, 1.5f, 2.0f, 2.5f, 3.0f, 3.5f, 4.0
                                    11.0f, 12.0f, 14.0f, 16.0f, 1.41f, 1.73f, 2.24f, 2.76f, 3.46f, 5.19f};
 static const float RAYON_RATIO[16] = {0.5f, 0.6666667f, 0.75f, 1.25f, 1.3333334f, 1.4142135f, 1.5f, 1.75f, 2.0f, 2.5f,
                                       3.0f, 3.5f, 4.0f, 5.0f, 7.0f, 8.0f};
+PLUG_RAYON
 static void rayon_prep(voice_t *v)
 {
     cfg_t *c = &v->c;
@@ -750,6 +764,7 @@ static void rayon_chunk(voice_t *v)              /* the fall, the tine's decay *
     v->o[7] *= 0.994f;                           /* the tine: ~0.25 s (tines') */
 }
 
+PLUG_END
 /* organ: six drawbars (16' 8' 4' 2 2/3' 2' 1 1/3') as rotating phasors (a complex multiply a sine:
  * no polynomial). stops picks one of eight registrations, transistor to church; pedal 1..8 is the 16'
  * bar; the rotor's amount and rate are 1..8 (1 = none / slowest) */
@@ -761,8 +776,10 @@ static const uint8_t ORGAN_SET[8][4] = {{3, 0, 12, 0},     /* 1 transistor: reed
                                         {10, 7, 10, 12},   /* 6 theatre */
                                         {8, 2, 4, 1},      /* 7 pipe: flutes */
                                         {16, 18, 18, 18}}; /* 8 church: the full chorus */
+PLUG_END
 static const float ORGAN_RATIO[6] = {0.5f, 1.0f, 2.0f, 3.0f, 4.0f, 6.0f};
 static inline int knob8(float raw) { int k = (int)(raw + 0.5f); return k < 1 ? 1 : k > 8 ? 8 : k; }
+PLUG_BELLOWS
 /* the drawbars the stops and the pedal ask for (bars[0..5]) and the rotor's depth (*amt): organ_chunk glides the
  * voice's toward them (a stop changed while a note sounds: no click); a new note starts at them (organ_prep) */
 static void organ_want(const cfg_t *c, float *bars, float *amt)
@@ -812,6 +829,7 @@ static void organ_prep(voice_t *v)
     }
     c->stereo = 0;
 }
+PLUG_END
 void organ_bars(const uint8_t *par, float bars[6])
 {
     int k = knob8((float)par[TP_E1]) - 1, j;
@@ -825,6 +843,7 @@ void organ_bars(const uint8_t *par, float bars[6])
     for (j = 0; j < 6; j++)
         bars[j] /= mx;
 }
+PLUG_BELLOWS
 /* two partials at a time over the sub-block, added in their order (all six in one loop kept their turns, steps and levels
  * on the stack: 34 loads and stores a sample; 2026-12-24). The first pair starts the sum; the last takes the tremolo's gain,
  * which ramps across the chunk (organ_chunk aims it) */
@@ -874,10 +893,12 @@ static void organ_chunk(voice_t *v)              /* the drawbars' glide, the tre
     v->o[14] = (g1 - v->o[13]) * (1.0f / (float)SY_CHUNK);
 }
 
+PLUG_END
 /* knit's unison: the voices' detune offsets by pairs (n / 2), the JP-8000's table at six or seven (after NuSaw,
  * the NuSaw plugin, MIT, and its FM-1 port fm1-nusaw: brocade's, the supersaw this replaces); NuSaw's detune curve
  * (fine at first, wide at the end); and its keytracked high-pass (12 dB at a third of the note, the JP-8000's), which
  * keeps a unison's beating out of the bass */
+PLUG_KNIT
 static const float KNIT_COEF[4][7] = {
     {0.0f},
     {0.0f, 1.0f, -1.0f},
@@ -1342,10 +1363,14 @@ static void knit_init(voice_t *v)                  /* the voices from random pha
     v->kp_n = -1;                                /* (knit_prep's cache: another engine wrote over ex[]) */
 }
 
+PLUG_END
+PLUG_BRAIDS
 /* cane, voile and gingham: Braids' models (dsp/braids.h, MIT) */
 #define CN_NONE 0xFFu
 #include "braids.h"
 
+PLUG_END
+PLUG_TULLE
 /* tulle: grains of a sample (synth.h EG_TULLE). At most CN_SLOTS of its voices (cane's slot logic: cn_find, cn_reserve:
  * a cap only); their grains come from one pool of TL_POOL (tl_mem), a slot's range each note's. A grain
  * reads the sample from its start position at the note's pitch (the sample engine's rate, detuned at random by pitch),
@@ -1827,6 +1852,8 @@ static __attribute__((noinline)) void tl_run(voice_t *v, float *xl, float *xr, i
     v->o[1] -= fm_floorf(v->o[1]);
 }
 
+PLUG_END
+PLUG_LACE
 /* lace: a modal resonator (synth.h EG_LACE). LC_MODES two-pole resonators (y = a1 y1 - a2 y2 + g x: a mode's impulse
  * response its level times sin((n + 1) w) r^n, its input scaled by sin w), each a mode of the material at its ratio
  * (stretched), its level by bright (a tilt on the ratio) and position (a comb: |sin(pi k pos)|), its decay by damp and
@@ -2078,6 +2105,8 @@ static __attribute__((noinline)) void lc_run(voice_t *v, float *xl, float *xr, i
     }
 }
 
+PLUG_END
+PLUG_GRAND
 /* grand (synth.h EG_GRAND). Each mode is a rotating phasor shrinking by r a sample: (re, im) turned by
  * (c, s) = r (cos w, sin w), its output im. (Not lace's two-pole recursion: in float that mistunes the piano's
  * bass by tens of cents.) A strike adds each mode's level to its phasor, so the strings keep ringing under a repeated note. The state is in lace's slots, the
@@ -2286,6 +2315,7 @@ static __attribute__((noinline)) void gp_run(voice_t *v, float *xl, float *xr, i
     v->o[1] = fm_minf(n + (float)m, 1e6f);
 }
 
+PLUG_END
 /* tartan: Chordism (schwung-chordism, the user's, MIT: its chords, morphs and oscillators; synth.h EG_TARTAN). A
  * note is a chord of four oscillators in one voice: the chord's intervals (its type's, scaled by spread and rounded
  * to semitones, rotated), each voice detuned on by its place, its wave from the set, its level by the level morph
@@ -2306,12 +2336,15 @@ static const int8_t TT_PAN[16][4] = {        /* (its PAN_MORPH_LUT, in tenths) *
     {0, 0, 0, 0},     {-10, -3, 3, 10}, {10, 3, -3, -10}, {-10, 10, -10, 10}, {10, -10, 10, -10}, {-10, -10, 10, 10},
     {-10, 0, 0, 10},  {0, -10, 10, 0},  {-5, 5, -5, 5},   {5, -5, 5, -5},     {-10, -5, 5, 10},   {0, -10, 0, 10},
     {0, 10, 0, -10},  {-10, 10, 0, 0},  {0, 0, 10, -10},  {7, -7, -7, 7}};
+PLUG_TARTAN
 enum { TW_OFF, TW_SINE, TW_TRI, TW_SAW, TW_SQUARE, TW_PULSE, TW_WT };
+PLUG_END
 static const uint8_t TT_WAVES[TT_NWAVES][4] = {   /* (the sets Chordism's presets use) */
     {TW_SAW, TW_SAW, TW_SAW, TW_SAW},       {TW_SINE, TW_SINE, TW_SINE, TW_SINE},   {TW_PULSE, TW_PULSE, TW_PULSE, TW_PULSE},
     {TW_SQUARE, TW_SQUARE, TW_SQUARE, TW_SQUARE}, {TW_SINE, TW_TRI, TW_TRI, TW_SINE}, {TW_WT, TW_WT, TW_WT, TW_WT},
     {TW_SAW, TW_SAW, TW_SINE, TW_SINE},     {TW_PULSE, TW_PULSE, TW_SINE, TW_SINE}, {TW_SINE, TW_SINE, TW_PULSE, TW_PULSE},
     {TW_PULSE, TW_PULSE, TW_SAW, TW_SAW},   {TW_SAW, TW_SAW, TW_OFF, TW_OFF},       {TW_SINE, TW_PULSE, TW_SQUARE, TW_PULSE}};
+PLUG_TARTAN
 /* the conductor as the engine gave it (synth_conductor): read by tt_iv only, written between blocks */
 static uint8_t cd_key;
 static uint16_t cd_mask = 0xFFFu;
@@ -2322,6 +2355,7 @@ void synth_conductor(int key, uint16_t scale_mask, uint32_t chord)
     cd_mask = scale_mask & 0xFFFu ? (uint16_t)(scale_mask & 0xFFFu) : 0xFFFu;
     cd_chord = chord;
 }
+PLUG_END
 /* a chord's four intervals above the note n (before spread and rotation): its type's; "in key", thirds stacked in the
  * conductor's scale from the note's degree (the note itself if outside the scale, the scale's notes above it); 
  * "conductor", its chord's notes each at its first place at or above the note, ascending (a triad's root again an
@@ -2383,6 +2417,7 @@ void tartan_voices(const uint8_t *par, float *semis, float *lvl, float *pan)
         pan[k] = fm_clampf(0.5f + ((float)k / 3.0f - 0.5f) * w + pn * 0.5f, 0.0f, 1.0f);
     }
 }
+PLUG_TARTAN
 static void tt_prep(voice_t *v)
 {
     cfg_t *c = &v->c;
@@ -2506,6 +2541,8 @@ static __attribute__((noinline)) void tt_run(voice_t *v, float *xl, float *xr, i
     }
 }
 
+PLUG_END
+PLUG_SAMPLE
 /* sample: a sample of the bank (dsp/sample.h) at the note's pitch; its root note plays it at its own rate
  * (sm->rate: the factory's 22.05 kHz, half a sample a frame), linearly interpolated. start: where in it
  * (0..99 %); length: how much of the rest (127 = to its end): the region. Modes: one-shot (the region once; then the voice ends), loop
@@ -2560,10 +2597,7 @@ static void smp_prep(voice_t *v)
 #define SMP_FADE 64.0f                           /* a one-shot's fade at its region's end: samples of it (~3 ms) */
 #define SMP_SWITCH 64.0f                         /* a mono retrigger's fade of the sound playing (1.5 ms; slice's SL_SWITCH) */
 #define SMP_XF_S 0.008f                          /* a loop's crossfade: seconds of the sample (at most a quarter of the loop) */
-/* the loop's crossfade (forward loop mode): from xf source samples before the loop's end, the end fades out while the
- * loop's start fades in (read at the same distance into it, a second cache: smp_xc), then the voice goes on from there.
- * o[7] the cache + 1 while crossing (0 none), o[8] / o[9] the start's read position and fraction. Returns the
- * frames written into out (up to m), the crossing done when it reaches the loop's end */
+PLUG_END
 static void smp_xf_free(voice_t *v)             /* the voice's crossing given up: its cache free */
 {
     for (int x = 0; x < SMP_NXF; x++)
@@ -2571,6 +2605,11 @@ static void smp_xf_free(voice_t *v)             /* the voice's crossing given up
             smp_xo[x] = NVOICE;
     v->o[7] = 0.0f;
 }
+PLUG_SAMPLE
+/* the loop's crossfade (forward loop mode): from xf source samples before the loop's end, the end fades out while the
+ * loop's start fades in (read at the same distance into it, a second cache: smp_xc), then the voice goes on from there.
+ * o[7] the cache + 1 while crossing (0 none), o[8] / o[9] the start's read position and fraction. Returns the
+ * frames written into out (up to m), the crossing done when it reaches the loop's end */
 static int smp_xfade(voice_t *v, const smp_t *sm, int32_t *pos, float *fr, float inc, int32_t ls, int32_t le,
                      int32_t xf, float *out, int m)
 {
@@ -3745,6 +3784,8 @@ static void slc_retrigger(voice_t *v)            /* a mono retrigger: the playin
         v->o[3] = v->o[4] = 0.0f;
 }
 
+PLUG_END
+PLUG_ACID
 /* acid: X0X's 303 (dsp/bass303.c) in one of NACID slots (v->as; ACID_NONE: none, then it plays nothing). A note reaches
  * it as a request in o[], which the render applies: o[0] a note to start, o[1] the note, o[2] accented, o[3] a slide;
  * o[4] the slot to be set up first (a fresh voice: eng_init). The gate follows v->held. c.ex[0..NACIDP-1]: the 303's pots this chunk (voice_chunk: ACID_PAR
@@ -3757,6 +3798,7 @@ static bass303_t acid_mem[NACID];
 static uint8_t acid_lite;                        /* the overload guard's first step (engine.c ACID_LITE_ON): set between
                                                   * renders, read by every acid render */
 #define NACIDP 15
+PLUG_END
 static const uint8_t ACID_PAR[NACIDP] = {TP_CUT, TP_RES, TP_FENV, TP_KTRK, TP_A, TP_D, TP_S, TP_R, TP_E1, TP_E2, TP_E3,
                                          TP_E4, TP_X1, TP_X2, TP_X3};
 static const uint8_t ACID_POT[NACIDP] = {BASS303_CUTOFF, BASS303_RESO, BASS303_ENVMOD, BASS303_FBHPF, BASS303_SOFTATK,
@@ -3770,6 +3812,7 @@ static inline void acid_note(voice_t *v, int note, int vel, int slide)   /* (fro
     v->o[3] = slide ? 1.0f : 0.0f;
     v->o[0] = 1.0f;
 }
+PLUG_ACID
 static void acid_chunk(voice_t *v)
 {
     bass303_t *b = v->as < NACID ? &acid_mem[v->as] : 0;
@@ -3812,9 +3855,12 @@ static __attribute__((noinline)) void acid_run(voice_t *v, float *xl, int m)
         v->amp.level = 0.0f;
     }
 }
+PLUG_END
 
 static void eng_chunk(voice_t *v)                /* every chunk: the engines' own slow movements */
 {
+    if (!eg_here(v->engine))
+        return;
     switch (v->engine) {
     case EG_RAYON: rayon_chunk(v); break;
     case EG_BELLOWS: organ_chunk(v); break;
@@ -3827,6 +3873,10 @@ static void eng_chunk(voice_t *v)                /* every chunk: the engines' ow
 }
 static void eng_prep(voice_t *v, const synth_t *s)
 {
+    if (!eg_here(v->engine)) {
+        v->c.stereo = 0;
+        return;
+    }
     switch (v->engine) {
     case EG_JACQUARD: wt_prep(v); break;
     case EG_RAYON: rayon_prep(v); break;
@@ -3847,6 +3897,13 @@ static void eng_prep(voice_t *v, const synth_t *s)
 /* (the engines' runs out of line: inlined here, the -O2 build came to 480 B more for the same loops; a call a sub-block) */
 static void eng_run(voice_t *v, float *xl, float *xr, int m)
 {
+    if (!eg_here(v->engine)) {
+        for (int i = 0; i < m; i++)
+            xl[i] = xr[i] = 0.0f;
+        v->amp.stage = ENV_OFF;
+        v->amp.level = 0.0f;
+        return;
+    }
     switch (v->engine) {
     case EG_JACQUARD: wt_run(v, xl, xr, m); break;
     case EG_RAYON: rayon_run(v, xl, xr, m); break;
@@ -3929,7 +3986,9 @@ static void voice_start(synth_t *s, voice_t *v, int note, int vel, int glide_ms,
         v->o[0] = 0.0f;
     if (v->engine == EG_GRAND)                   /* struck (gp_run) */
         v->o[0] = 1.0f;
-    if (v->engine == EG_CANE)                    /* the Braids engines: a strike (Braids' trigger) */
+    if (!synth_has_engine(v->engine))
+        ;                                        /* no code to strike with */
+    else if (v->engine == EG_CANE)               /* the Braids engines: a strike (Braids' trigger) */
         cn_strike(v, 1);
     else if (v->engine == EG_VOILE)
         vo_strike(v);
@@ -4377,6 +4436,8 @@ void synth_note_on(synth_t *s, int trk, int note, int vel, int glide_ms, uint32_
             lfo_retrigger(s, trk);               /* (its LFO: engine.c sends it) */
         return;                                  /* dsp/drumline.c plays a kit's; a MIDI track's go out only */
     }
+    if (!synth_has_engine(P(s, trk, TP_ENGINE)))
+        return;                                  /* its plugin is not installed */
     t = &s->t[trk];
     mode = trk_vmode(s, trk);
     lfo_retrigger(s, trk);
@@ -4440,7 +4501,9 @@ void synth_note_on(synth_t *s, int trk, int note, int vel, int glide_ms, uint32_
                     voice_sgen[v->vi % NVOICE] = trk_sgen[v->trk];
                 } else if (v->engine == EG_LACE) /* struck again, its modes ringing on */
                     v->o[0] = 0.0f;
-                if (v->engine == EG_CANE)        /* the lines as they are, the exciter again */
+                if (!synth_has_engine(v->engine))
+                    ;                            /* uninstalled while the note was held */
+                else if (v->engine == EG_CANE)   /* the lines as they are, the exciter again */
                     cn_strike(v, 0);
                 else if (v->engine == EG_VOILE)
                     vo_strike(v);

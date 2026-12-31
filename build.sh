@@ -63,4 +63,5 @@ case " $* " in
         "$PY" base/tools/build.py app "$@"
         exec "$PY" tools/emu_page.py;;
 esac
-exec "$PY" base/tools/build.py app "$@"
+# The standard firmware has its engines as plugins (tools/plugin_build.py)
+exec "$PY" tools/plugin_build.py app "$@"
