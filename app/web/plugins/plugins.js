@@ -52,7 +52,7 @@ const num = (a) => a.reduce((s, x, i) => s + x * 128 ** i, 0);
 // (masks by plugin index)
 export async function pluginInfo(link) {
   const a = await areaInfo(link);
-  if (!a) throw new Error("This firmware has no engine plugins, or an older kind. Install this LOOM-8 build's firmware.");
+  if (!a) throw new Error("This firmware has no plugins. Install this LOOM-8 build's firmware.");
   const fw = a.plugs.filter((p) => p.kind === 1), mask = (f) => fw.reduce((m, p) => (f(p) ? m | (1 << p.id) : m), 0);
   return { count: fw.length, build: a.build, running: mask((p) => p.running), stored: mask((p) => p.live),
     kept: mask((p) => p.whole && !p.live) };
@@ -182,7 +182,7 @@ export async function removePlugin(link, p) {
 
 // ---- plugins built on their own (.lplug, PLUGINS.md): they need no pack, only the same plugin interface
 
-// a .lplug file -> { abi, kind ("engine" or "effect"), engine (the one it would like, 0 any), id, name, size, base (the flash offset its image is
+// a .lplug file -> { abi, kind ("engine" or "effect"), about (an effect's description, or ""), engine (the one it would like, 0 any), id, name, size, base (the flash offset its image is
 // linked for), image, relocs (the
 // offsets of the words in it that hold an address of its own), presets (how many it brings) }
 export async function readPlug(bytes) {
@@ -190,12 +190,11 @@ export async function readPlug(bytes) {
   const text = files.has("index.txt") ? new TextDecoder().decode(files.get("index.txt")) : "";
   const f = Object.fromEntries(text.trim().split("\n").map((l) => [l.split(" ")[0], l.slice(l.indexOf(" ") + 1)]));
   const image = files.get("image.bin"), rel = files.get("relocs.bin");
-  if (f.lplug !== "2" || !image || !rel || image.length !== Number(f.size) || rel.length % 4) {
-    throw new Error(f.lplug === "1" ? "an older kind of plugin file: build it again" : "not a plugin file (.lplug)");
+  if (f.lplug !== "1" || !image || !rel || image.length !== Number(f.size) || rel.length % 4) {
+    throw new Error("not a plugin file (.lplug)");
   }
-  if (f.id === undefined) throw new Error("a plugin file from before plugin ids: build it again");
   const rv = new DataView(rel.buffer, rel.byteOffset, rel.byteLength);
-  return { abi: Number(f.abi), kind: f.kind || "engine", engine: Number(f.engine), id: Number(f.id), name: f.name,
+  return { abi: Number(f.abi), kind: f.kind, about: f.about || "", engine: Number(f.engine), id: Number(f.id), name: f.name,
     size: image.length,
     base: Number(f.base), image,
     relocs: Array.from({ length: rel.length / 4 }, (_, i) => rv.getUint32(4 * i, true)), presets: Number(f.presets || 0) };

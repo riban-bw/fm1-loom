@@ -3495,6 +3495,8 @@ static void fx_plugin_tests(void)
     check("effect plugins: its knobs' names, defaults and kind, no extras", !strcmp(efx_knob_name(EF_PLUG0, 0), "size") &&
           !strcmp(efx_knob_name(EF_PLUG0, 2), "width") && !efx_knob_name(EF_PLUG0, 3) && efx_def(EF_PLUG0, 0) == 80 &&
           efx_kind(EF_PLUG0, 1) == EK_PCT && efx_mix_def(EF_PLUG0) == 40 && efx_mix_def(EF_REVERB) < 0);
+    check("effect plugins: its description, its own", efx_lp_text(0, 4) && !strcmp(efx_lp_text(0, 4), verb_plugin.about) &&
+          !efx_lp_text(1, 4));
     {
         int after = -1, i;
         for (i = 0; i < NEF && efx_order(i) != EF_PLUG0; i++)

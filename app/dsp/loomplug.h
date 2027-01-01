@@ -10,10 +10,7 @@
 #include <stdint.h>
 #include "fastmath.h"
 
-#define LP_ABI 5u                     /* 2 since 2027-01: placed by the byte (at), its state word, its state's size;
-                                       * 3: a third page and the SEL list's options; 4: its id (the header's, the
-                                       * description's), its engine number only where it would like to be; 5: effects
-                                       * (lp_fx_desc_t) */
+#define LP_ABI 1u
 /* in the flash a plugin starts at any LP_ALIGN boundary of the plugins' area with this header (lp_hdr_t), then its
  * code and constants; plugins share sectors. It runs in place, so it is linked for that very place: a .lplug holds
  * one image and the places in it that hold an address of its own (relocs.bin: each a 4-byte word, low byte first, at
@@ -148,6 +145,7 @@ LP_INLINE uint32_t lp_rand(uint32_t *s)
 #define LP_FX_SUB 32                  /* its run() is asked for at most this many frames */
 #define LP_FX_MEM_MAX 65536u          /* the most memory it may ask for, bytes */
 enum { LP_DIRT = 1, LP_COLOR, LP_MOVEMENT, LP_SPACE };   /* the effects list's groups, where it is shown */
+#define LP_FX_ABOUT_LEN 32            /* an effect's description, with the closing 0 */
 typedef struct {
     float knob[3];                    /* its knobs, 0..1 (after the track's LFO) */
     float bpm;                        /* the tempo */
@@ -169,10 +167,13 @@ typedef struct lp_fx_desc {
     /* n <= LP_FX_SUB frames of l and r (about -1..1), in place: its wet sound. Return 1 while it still sounds without
      * input (its tail), else 0. Runs in the audio path: keep it quick, no buffer over 128 bytes on the stack */
     int (*run)(const lp_fx_t *f, float *l, float *r, int n);
+    char about[LP_FX_ABOUT_LEN];      /* what it does, shown under its name ("a simple, light reverb"); "": "an added
+                                       * effect" */
 } lp_fx_desc_t;
 #if UINTPTR_MAX == 0xFFFFFFFFu
 _Static_assert(offsetof(lp_fx_desc_t, kind) == offsetof(lp_desc_t, engine), "an effect's kind where an engine's is");
-_Static_assert(offsetof(lp_fx_desc_t, mem) == 52 && offsetof(lp_fx_desc_t, run) == 56,
+_Static_assert(offsetof(lp_fx_desc_t, mem) == 52 && offsetof(lp_fx_desc_t, run) == 56 &&
+               offsetof(lp_fx_desc_t, about) == 60,
                "lp_fx_desc_t where tools/plugin_pack.py reads it");
 #endif
 

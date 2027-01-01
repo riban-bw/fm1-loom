@@ -41,6 +41,8 @@ _LP = (ROOT / "app" / "dsp" / "loomplug.h").read_text()
 FX = int(re.search(r"#define LP_FX (0x[0-9A-Fa-f]+)u", _LP).group(1), 16)   # an effect's lp_fx_desc_t.kind
 FX_MEM_MAX = int(re.search(r"#define LP_FX_MEM_MAX (\d+)u", _LP).group(1))
 FX_MEM = 52                                # lp_fx_desc_t.mem's place (loomplug.h checks it)
+FX_ABOUT = 60                              # and .about's
+FX_ABOUT_LEN = int(re.search(r"#define LP_FX_ABOUT_LEN (\d+)", _LP).group(1))
 
 
 ID_BITS, ID_NONE = 28, 64                  # (loomplug.h LP_ID_BITS, LP_ID_NONE)
@@ -113,6 +115,7 @@ def link(obj, tmp, off, presets=b""):
         raise SystemExit("plugin: no lp_desc_t named LP_SYMBOL")
     at = desc - xip(off) - HDR
     abi, engine, pid = struct.unpack_from("<3I", body, at)
+    about = b""
     name = body[at + 12:at + 12 + NAME_LEN].split(b"\0")[0]
     if abi != ABI:
         raise SystemExit(f"plugin: its .abi is {abi}: LP_ABI is {ABI}")
@@ -120,6 +123,10 @@ def link(obj, tmp, off, presets=b""):
         mem = struct.unpack_from("<I", body, at + FX_MEM)[0]
         if mem > FX_MEM_MAX:
             raise SystemExit(f"plugin: .mem {mem}: at most {FX_MEM_MAX} bytes")
+        raw = body[at + FX_ABOUT:at + FX_ABOUT + FX_ABOUT_LEN]
+        about = raw.split(b"\0")[0]
+        if len(raw) < FX_ABOUT_LEN or len(about) >= FX_ABOUT_LEN or not all(33 <= c < 127 or c == 32 for c in about):
+            raise SystemExit(f"plugin: .about: up to {FX_ABOUT_LEN - 1} plain characters")
     elif engine and not ID_FIRST <= engine < ID_FIRST + ENGINES:
         raise SystemExit(f"plugin: .engine {engine}: 0 (any) or {ID_FIRST}..{ID_FIRST + ENGINES - 1}")
     pid = pid or id_of(name)
@@ -139,7 +146,7 @@ def link(obj, tmp, off, presets=b""):
     at = HDR + len(body) if presets else 0
     body += presets
     head = struct.pack("<9I12s", MAGIC, ABI, pid, off, len(body), zlib.crc32(body), desc, at, 0xFFFFFFFF, name)
-    return head + body, engine, pid, name.decode(), sorted(relocs)
+    return head + body, engine, pid, name.decode(), sorted(relocs), about.decode()
 
 
 def relocate(blob, relocs, base, at):
@@ -169,7 +176,7 @@ def pack(folder, out=None, wav=None, check=True):
         tool("clang", "-target", "pi32v2", f"-mcpu={build.CPU}", "-Os", "-ffp-contract=off", "-fno-builtin",
              "-fno-common", "-ffunction-sections", "-fdata-sections", "-Wall", "-Wno-unused-function",
              f"-I{ROOT / 'app' / 'dsp'}", f"-I{ROOT / 'base' / 'include'}", "-c", src, "-o", obj)
-        blob, engine, pid, name, relocs = link(obj, tmp, AREA_LO, presets)
+        blob, engine, pid, name, relocs, about = link(obj, tmp, AREA_LO, presets)
         # its relocations checked: moved to other places, it is what the linker makes there, byte for byte
         for at in (AREA_LO + 0x1040, AREA_HI - ALIGN * ((len(blob) + ALIGN - 1) // ALIGN), AREA_LO + 0x12345 // ALIGN * ALIGN):
             there = link(obj, tmp, at, presets)[0]
@@ -178,8 +185,9 @@ def pack(folder, out=None, wav=None, check=True):
                                  "relocations miss: a kind of reference tools/plugin_pack.py does not know)")
     size, fx = len(blob), engine == FX
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("index.txt", f"lplug 2\nabi {ABI}\nkind {'effect' if fx else 'engine'}\nengine {0 if fx else engine}\n"
-                                f"id {pid}\nname {name}\nsize {size}\nbase {AREA_LO}\npresets {presets[0] if presets else 0}\n")
+        z.writestr("index.txt", f"lplug 1\nabi {ABI}\nkind {'effect' if fx else 'engine'}\nengine {0 if fx else engine}\n"
+                                f"id {pid}\nname {name}\nsize {size}\nbase {AREA_LO}\npresets {presets[0] if presets else 0}\n"
+                                + (f"about {about}\n" if fx else ""))
         z.writestr("image.bin", blob)
         z.writestr("relocs.bin", struct.pack(f"<{len(relocs)}I", *relocs))
     what = "an effect" if fx else f"engine {engine or 'any'}"

@@ -57,7 +57,7 @@ def info(link):
     build's plugins, from area()"""
     a = area(link)
     if a is None:
-        sys.exit("no answer, or a firmware without plugins (or an older kind: install this build's firmware)")
+        sys.exit("no answer, or a firmware without plugins (install this build's firmware)")
     fw = [p for p in a["plugs"] if p["kind"] == 1]
     mask = lambda f: sum(1 << p["id"] for p in fw if f(p))   # noqa: E731
     return (len(fw), a["build"], mask(lambda p: p["running"]), mask(lambda p: p["live"]),
@@ -193,14 +193,12 @@ def read_lplug(path):
     any), id, name, size, base, image, relocs}"""
     with zipfile.ZipFile(path) as z:
         f = dict(line.split(" ", 1) for line in z.read("index.txt").decode().splitlines())
-        if f.get("lplug") != "2":
-            raise ValueError(f"{path}: not a plugin file of this kind (build it again: tools/plugin_pack.py)")
+        if f.get("lplug") != "1":
+            raise ValueError(f"{path}: not a plugin file (tools/plugin_pack.py)")
         blob, rel = z.read("image.bin"), z.read("relocs.bin")
     if len(blob) != int(f["size"]) or len(rel) % 4:
         raise ValueError(f"{path}: cut short")
-    if "id" not in f:
-        raise ValueError(f"{path}: built before plugin ids: build it again (tools/plugin_pack.py)")
-    return {"abi": int(f["abi"]), "kind": f.get("kind", "engine"), "engine": int(f["engine"]), "id": int(f["id"]),
+    return {"abi": int(f["abi"]), "kind": f["kind"], "engine": int(f["engine"]), "id": int(f["id"]),
             "name": f["name"], "size": len(blob),
             "base": int(f["base"]), "image": blob, "relocs": list(struct.unpack(f"<{len(rel) // 4}I", rel))}
 

@@ -180,7 +180,7 @@ def lplug(path, name, engine, body_len, abi=ABI):
                        0xFFFFFFFF, name.encode())
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         kind = "effect" if engine == FX else "engine"
-        z.writestr("index.txt", f"lplug 2\nabi {abi}\nkind {kind}\nengine {0 if engine == FX else engine}\nid {pid}\n"
+        z.writestr("index.txt", f"lplug 1\nabi {abi}\nkind {kind}\nengine {0 if engine == FX else engine}\nid {pid}\n"
                                 f"name {name}\nsize {48 + body_len}\nbase {BASE}\npresets 0\n")
         z.writestr("image.bin", head + bytes(body))
         z.writestr("relocs.bin", struct.pack("<2I", *RELOCS))
@@ -239,7 +239,7 @@ def added_tests(link, d, pack):
     lp.run(link, "uninstall", ["other", "anyone"], None)
     assert {n: p["engine"] for n, p in extra().items()} == {"grand": ran["grand"], "twin": 18}, \
         "the engines stay till a restart"
-    refused(lambda: lp.run(link, "install", [lplug(d / "new.lplug", "new", 16, 500, abi=1)], None),
+    refused(lambda: lp.run(link, "install", [lplug(d / "new.lplug", "new", 16, 500, abi=ABI + 1)], None),
             "another interface's plugin")
     lp.run(link, "install", [lplug(d / "grand2.lplug", "grand", 15, 6100)], None)
     assert not extra()["grand"]["running"] and len(extra()) == 2, "replaced"

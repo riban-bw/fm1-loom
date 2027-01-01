@@ -129,7 +129,7 @@ function renderAdded() {
     b.onclick = () => work(() => addOne(p));
     const file = Object.assign(document.createElement("a"), { textContent: `${p.name}.lplug`, download: `${p.name}.lplug`,
       href: URL.createObjectURL(new Blob([p.bytes])) });
-    const facts = span("facts", (p.kind === "effect" ? "effect · " : "") + `${(p.size / 1024).toFixed(1)} KB · ` +
+    const facts = span("facts", (p.kind === "effect" ? `${p.about || "effect"} · ` : "") + `${(p.size / 1024).toFixed(1)} KB · ` +
                        (p.presets ? `${p.presets} preset${p.presets > 1 ? "s" : ""} · ` : ""));
     facts.append(file);
     li.append(span("name", p.name), facts, span("state", extra ? "Not installed" : ""), b);

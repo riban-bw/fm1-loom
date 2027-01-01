@@ -137,7 +137,8 @@ void efx_bind(uint8_t *ef, uint8_t *x)
 const char *efx_lp_text(int p, int k)
 {
     const lp_fx_desc_t *d = (unsigned)p < LP_EFFECTS ? efx_lpd[p] : 0;
-    return !d ? 0 : k == 0 ? d->name : k <= 3 ? d->knob[k - 1].name : 0;
+    return !d ? 0 : k == 0 ? d->name : k <= 3 ? d->knob[k - 1].name : k == 4 && d->about[0] &&
+           !d->about[LP_FX_ABOUT_LEN - 1] ? d->about : 0;
 }
 #if __has_include("names_at.h")
 #define FX_NAME(p, k) TXT_AT(NM_FX0 + 4u * (unsigned)(p) + (unsigned)(k))   /* (pages.c txt: efx_lp_text) */

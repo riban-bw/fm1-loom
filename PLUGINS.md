@@ -2,7 +2,7 @@
 
 An engine plugin is one `.lplug` file holding a sound engine: its name, knobs, screen picture and code. An effect
 plugin is the same for an audio effect (see Effect plugins below). Either is built on its own, without rebuilding the
-firmware, and runs on any LOOM-8 firmware with the same plugin interface (`LP_ABI`, now 5). `plugins/grand` (a modal
+firmware, and runs on any LOOM-8 firmware with the same plugin interface (`LP_ABI`, now 1). `plugins/grand` (a modal
 piano) is a full example; `plugins/template` is the one to copy. `plugins/verb` is an effect.
 
 This is for added plugins. The engines and effects listed in `app/plugins.list` are also installable, but they are
@@ -141,6 +141,7 @@ An effect plugin defines one `lp_fx_desc_t` called `LP_SYMBOL` instead (`plugin_
 | `tail` | 1 if it keeps sounding after its input stops (a reverb, a delay) |
 | `mem` | Bytes of memory it needs, up to 64 KB (`LP_FX_MEM_MAX`); it comes from the effects' pool, in 2 KB blocks |
 | `run` | Makes the sound |
+| `about` | Optional: what it does, up to 31 characters ("a simple, light reverb"), shown under its name on the effect's page and on the plugins page. Left out: "an added effect" |
 
 `int run(const lp_fx_t *f, float *l, float *r, int n)` works in place on `n` samples (at most 32) of both channels.
 `f` holds the knobs (0 to 1), the tempo and `mem`, zeroed when the effect is chosen. Return 1 while it still sounds

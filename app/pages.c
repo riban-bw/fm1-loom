@@ -8607,7 +8607,11 @@ static void draw_slot(int pg)
         ui_tb(1, 62, S_MEMORY_FULL_SO_IT_S_SILENT, FSPEC(FT_XS, AL_L, CK_TEXT));
     else if (ef != EF_REVERB)
     {
-        bpe_cat(t, ABOUT_OFF[ef]);
+        const char *about = ef >= EF_PLUG0 ? efx_lp_text(ef - EF_PLUG0, 4) : 0;   /* (an added effect's own) */
+        if (about)
+            s_cat(t, about);
+        else
+            bpe_cat(t, ABOUT_OFF[ef]);
         if (LARGE)
             ui_t(1, 62, t, FSPEC(FT_XS, AL_L, CK_DIM));
         else

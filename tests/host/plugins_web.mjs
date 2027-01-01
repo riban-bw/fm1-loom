@@ -65,7 +65,7 @@ await restart();
 x = await addedInfo(link);
 assert.equal(x.plugs.length, 1, "the same id: replaced");
 assert.deepEqual([x.plugs[0].running, x.plugs[0].engine], [true, 15], "the engine it would like");
-await assert.rejects(addPlugin(link, { ...plug, abi: 1 }), /interface/);
+await assert.rejects(addPlugin(link, { ...plug, abi: ABI + 1 }), /interface/);
 { // effects: counted apart from the engines, four at most, placed at the effect places (kind 3)
   const FX = Number(/#define LP_FX (0x[0-9A-Fa-f]+)u/.exec(readFileSync(new URL("../../app/dsp/loomplug.h", import.meta.url), "utf8"))[1]);
   const fx = (k) => {   // (grand's image made an effect: its descriptor's kind, the header's id; the firmware reads both)

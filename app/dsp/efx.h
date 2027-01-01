@@ -52,7 +52,8 @@ const lp_fx_desc_t *efx_lp(int ef);          /* the plugin at ef's place (0: non
 uint32_t efx_lp_id(int ef);
 int efx_lp_mine(int ef, const uint8_t *x);   /* a slot's extras x[4] hold ef's plugin's id */
 void efx_bind(uint8_t *ef, uint8_t *x);      /* a slot's effect and its extras onto the plugins here */
-const char *efx_lp_text(int p, int k);       /* place p's name (k 0) and its knobs' (1..3): names.h NM_FX0 */
+const char *efx_lp_text(int p, int k);       /* place p's name (k 0), its knobs' (1..3): names.h NM_FX0; its
+                                              * description (4; 0: none) */
 int efx_group(int ef);                       /* its group (EFG_*) */
 int efx_kind(int ef, int k);                 /* knob k's (0..2) kind (EK_*) */
 int efx_def(int ef, int k);                  /* a new one's knob (k 0..2) or extra (3..6: an added one's, its id) */
