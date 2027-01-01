@@ -19,14 +19,17 @@ int main(int argc, char **argv)
         for (unsigned n = 0; n < sizeof NOTE / sizeof NOTE[0]; n++) {
             uint32_t rng = 1u + n;
             float l[LP_SUB], r[LP_SUB], energy = 0.0f;
-            lp_voice_t v = {440.0f * powf(2.0f, (float)(NOTE[n] - 69) / 12.0f), 0.8f, {0}, {0}, state, scratch, &rng,
-                            NOTE[n]};
+            lp_voice_t v = {440.0f * powf(2.0f, (float)(NOTE[n] - 69) / 12.0f), 0.8f, {0}, {0}, {0}, {0}, state, scratch,
+                            &rng, NOTE[n]};
             memset(state, 0, sizeof state);
             memset(scratch, 0, sizeof scratch);
             scratch[0] = 1.0f;
             for (int k = 0; k < 4; k++) {
+                const float top = d->opt[k].kind == LP_SWITCH ? 1.0f : 127.0f;
                 v.knob[k] = set == 0 ? (float)d->knob[k].def / 127.0f : set == 1 ? 0.0f : 1.0f;
                 v.xknob[k] = set == 0 ? (float)d->xknob[k].def : set == 1 ? 0.0f : 127.0f;
+                v.yknob[k] = set == 0 ? (float)d->yknob[k].def : set == 1 ? 0.0f : 127.0f;
+                v.opt[k] = set == 0 ? (float)d->opt[k].def : set == 1 ? 0.0f : top;
             }
             for (int b = 0; b < (int)LP_SR / LP_SUB; b++) {
                 int alive;

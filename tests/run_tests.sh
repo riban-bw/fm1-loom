@@ -97,7 +97,7 @@ fi
 # the update path, against LOOM-8's package (fm1-base's tests; ./build.sh first)
 # the plugin build's app area ends lower (tools/plugin_build.py APP_END): the loader test is built for it
 APP_HI=0x93000
-[ -f $B/loom.plugins ] && APP_HI=${LOOM_APP_END:-0x7A000}
+[ -f $B/loom.plugins ] && APP_HI=${LOOM_APP_END:-$("$PY" -c "import sys; sys.path.insert(0, 'tools'); import plugin_build; print(hex(plugin_build.APP_END))")}
 if [ -f $B/loom.fwsc ]; then
     run ota-entry sh -c "$CC -w -o $OUT/ota_test base/tests/ota_test.c && $OUT/ota_test $B/loom.fwsc"
     run update-loader sh -c "head -c 200000 $B/loom.bin > $OUT/old_app.bin && \

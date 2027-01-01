@@ -547,6 +547,7 @@ static void preset_apply_u(int trk, const user_preset_t *up)   /* a user preset'
     proj.trk[trk].par[TP_ENGINE] = up->engine;
     for (int k = 0; k < PS_N - NTP_SOUND; k++)   /* (the sound past par[0..NTP_SOUND): its fields in PS_X's order) */
         proj.trk[trk].par[PS_X[k]] = (&up->o2fine)[k];
+    synth_plugin_bind(proj.trk[trk].par);        /* (one saved before ids: its engine's plugin's) */
     memcpy(proj.trk[trk].name, up->name, NAME_LEN);
     engine_sound_new(trk);
     engine_set_all(trk);

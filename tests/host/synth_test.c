@@ -3304,10 +3304,9 @@ static void grand_tests(void)
         memcpy(keep, par, sizeof keep);
         for (int j = 0; j < 3; j++)
             synth_plugin_set(EG_PLUG0 + 1 + j, ADD[j]);
-        for (int t = 0; t < 4; t++) {
-            char_sound(EG_PLUG0 + t, CT_OFF, 0, 64, 127);
+        char_sound(EG_PLUG0, CT_OFF, 0, 64, 127);    /* (it resets every track: once) */
+        for (int t = 0; t < 4; t++)
             sound_default(par[t], EG_PLUG0 + t);
-        }
         synth_init(S, par);
         ok = synth_engine_slots(EG_PLUG0 + 1, &sh) >= 1 && synth_engine_slots(EG_PLUG0 + 2, &sh) >= 1 &&
              synth_engine_slots(EG_PLUG0 + 3, 0) >= 1 && synth_engine_slots(EG_CANE, &sh) >= 1 && sh;
@@ -3323,7 +3322,88 @@ static void grand_tests(void)
         for (int b = 0; b < 40; b++)
             rms += block(N, &finite);
         printf("    added plugins: %d voices, rms %.3f\n", synth_voices_used(S), (double)(rms / 40.0f));
-        check("added plugins: tonewheel, pipes and vz play beside grand", finite && synth_voices_used(S) == 4 && rms > 0.0f);
+        for (int t = 0; t < 4; t++)
+            ok &= par[t][TP_ENGINE] == EG_PLUG0 + t;
+        check("added plugins: tonewheel, pipes and vz play beside grand", ok && finite && synth_voices_used(S) == 4 && rms > 0.0f);
+        {   /* its third page (knit's Mod bytes) and its options (rayon's Ops bytes, the SEL list's): tonewheel's */
+            const int tw = EG_PLUG0 + 1;
+            const tp_info_t *y = tp_info(TP_KSYNC, tw), *c = tp_info(TP_KSWEEP, tw), *o = tp_info(TP_ROPS, tw);
+            char nb[TXT_MAX];
+            float off, on;
+            check("plugin pages: tonewheel's third page and its percussion switch, named, their ranges",
+                  !strcmp(txt(TXT(y->name), nb), "1'") && y->hi == 127 && c->def == 64 && c->kind == PK_PCT &&
+                  !strcmp(txt(TXT(o->name), nb), "perc") && o->hi == 1 && o->kind == PK_SWITCH &&
+                  tp_info(TP_KSUB, tw)->hi == 0 && !strcmp(synth_plugin_name(tw, 18), "Top") &&
+                  tp_info(TP_KSYNC, EG_KNIT) != y);
+            check("plugin pages: a new sound takes their defaults", par[1][TP_KSWEEP] == 64 && par[1][TP_ROPS] == 0 &&
+                  par[1][TP_RRATIO] == 0);
+            for (int t = 0; t < 4; t++)
+                if (t != 1)
+                    par[t][TP_VOLUME] = 0;
+            par[1][TP_E2] = par[1][TP_E3] = 0;         /* (the 16' alone: the percussion's 4' stands out) */
+            synth_init(S, par);
+            synth_note_on(S, 1, 60, 100, 0, 40u);
+            off = 0.0f;
+            for (int b = 0; b < 20; b++)
+                off += block(N, &finite);
+            par[1][TP_ROPS] = 1;
+            synth_init(S, par);
+            synth_note_on(S, 1, 60, 100, 0, 41u);
+            on = 0.0f;
+            for (int b = 0; b < 20; b++)
+                on += block(N, &finite);
+            printf("    tonewheel: its percussion off %.3f, on %.3f\n", (double)off, (double)on);
+            check("plugin pages: tonewheel's percussion switch (an option) reaches it", finite && on > off * 1.2f);
+        }
+        {   /* plugin ids (loomplug.h): a sound finds its plugin where it is now; another plugin's is silent there, its
+             * values kept; one from before ids takes its engine's plugin */
+            static const uint32_t ID[4] = {0x1234567u, 0x0ABCDEFu, 0x0222222u, 0x0111111u}, GONE = 0x0333333u;
+            static uint8_t s[NTP];
+            int ok2, used;
+            for (int j = 0; j < 4; j++)
+                synth_plugin_id_set(EG_PLUG0 + j, ID[j]);
+            sound_default(s, EG_PLUG0 + 1);
+            ok2 = tp_lpid(s) == ID[1] && synth_plugin_mine(s);
+            s[TP_ROPS] = 1;
+            s[TP_E1] = 100;
+            synth_plugin_set(EG_PLUG0 + 1, &vz_plugin);     /* (the next start: vz and tonewheel changed places) */
+            synth_plugin_id_set(EG_PLUG0 + 1, ID[3]);
+            synth_plugin_set(EG_PLUG0 + 3, &tonewheel_plugin);
+            synth_plugin_id_set(EG_PLUG0 + 3, ID[1]);
+            ok2 &= !synth_plugin_mine(s);
+            synth_plugin_bind(s);
+            check("plugin ids: a sound follows its plugin to another engine number", ok2 && s[TP_ENGINE] == EG_PLUG0 + 3 &&
+                  s[TP_ROPS] == 1 && s[TP_E1] == 100 && tp_lpid(s) == ID[1] && synth_plugin_mine(s));
+            tp_lpid_set(s, GONE);
+            s[TP_ENGINE] = EG_PLUG0 + 1;
+            s[TP_ROPS] = 77;
+            synth_plugin_bind(s);
+            ok2 = s[TP_ENGINE] == EG_PLUG0 + 1 && !synth_plugin_mine(s) && tp_info_par(TP_ROPS, s)->hi == 127 &&
+                  tp_info_par(TP_O2FINE, s)->hi == 127 && tp_info_par(TP_O2SHAPE, s)->hi == 127;
+            memcpy(par[1], s, NTP);
+            par[1][TP_VOLUME] = 100;
+            synth_init(S, par);
+            used = synth_voices_used(S);
+            synth_note_on(S, 1, 60, 100, 0, 50u);
+            check("plugin ids: not installed, every place taken: silent, its values kept", ok2 &&
+                  synth_voices_used(S) == used && tp_lpid(par[1]) == GONE && par[1][TP_ROPS] == 77);
+            synth_plugin_set(EG_PLUG0 + 2, 0);
+            synth_plugin_bind(s);
+            check("plugin ids: not installed, a place free: there (as a missing engine)", s[TP_ENGINE] == EG_PLUG0 + 2 &&
+                  tp_lpid(s) == GONE && synth_plugin_mine(s) && synth_plugin_bound(EG_PLUG0 + 3, ID[0]) == EG_PLUG0);
+            synth_plugin_set(EG_PLUG0 + 2, &pipes_plugin);
+            sound_default(s, EG_KNIT);
+            s[TP_ENGINE] = EG_PLUG0;
+            ok2 = tp_lpid(s) == LP_ID_NONE && synth_plugin_mine(s);
+            synth_plugin_bind(s);
+            check("plugin ids: a sound from before ids takes its engine's plugin", ok2 && s[TP_ENGINE] == EG_PLUG0 &&
+                  tp_lpid(s) == ID[0] && synth_plugin_bound(EG_PLUG0 + 2, LP_ID_NONE) == EG_PLUG0 + 2 &&
+                  synth_plugin_bound(EG_KNIT, ID[0]) == EG_KNIT);
+            preset_sound(s, NPRESETS - LP_ENGINES * LP_PRESETS);
+            check("plugin ids: a plugin's preset carries its id", s[TP_ENGINE] == EG_PLUG0 && tp_lpid(s) == ID[0]);
+            for (int j = 0; j < 4; j++)
+                synth_plugin_id_set(EG_PLUG0 + j, 0);
+        }
         for (int j = 0; j < 3; j++)
             synth_plugin_set(EG_PLUG0 + 1 + j, 0);
         memcpy(par, keep, sizeof keep);

@@ -609,8 +609,10 @@ static int settings_valid(settings_t *s)
             return 0;                                    /* (an FX track: its pick before 29, its slot's effect since) */
         if (t > AUX_FX2 && p[TP_ENGINE] >= NFXPICK)
             return 0;
-        if (t < NTRK)
+        if (t < NTRK) {
             keys_fix(p, s->format < 17u);
+            synth_plugin_bind(p);                        /* (an added plugin's sound: where its plugin is here) */
+        }
         if (t < NTRK)
             for (k = 0; k < NTP; k++) {
                 const tp_info_t *i = tp_info_par(k, p);   /* the ranges depend on the player and LFO type */
@@ -1866,6 +1868,7 @@ int user_preset_from(user_preset_t *u, const uint8_t *src, uint32_t fmt)
         u->name[0] = 0;
         return -1;
     }
+    u->engine = (uint8_t)synth_plugin_bound(u->engine, lpid_of(u->o2fine, u->o2wave, u->o2shape, u->kanalog));
     return 0;
 }
 /* a user preset sent over USB (samples.c USER_PUT: tools/loom_presets.py, preset packs) into slot k (0..15), saved at

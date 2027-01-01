@@ -3,12 +3,14 @@
 """build one engine plugin into a .lplug file (PLUGINS.md).
 
   tools/plugin_pack.py plugins/NAME [-o FILE] [--wav FILE] [--no-check]
+  tools/plugin_pack.py --id NAME           (the id a plugin named NAME has: to keep it when renaming one)
 
 The folder holds NAME.c, and its presets in presets.py if it has any (tools/plugin_presets.py). The file goes to app/build/NAME.lplug unless -o says otherwise. --wav keeps the notes
 it was tried with, to listen to. It needs fm1-base's open toolchain (as ./build.sh); the try needs a C compiler."""
 import argparse
 import array
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -25,13 +27,24 @@ import build  # noqa: E402
 sys.path.insert(0, str(ROOT / "tools"))
 import plugin_presets  # noqa: E402
 
-ABI, MAGIC, HDR, SECTOR, ALIGN, ID_FIRST, ENGINES, NAME_LEN = 2, 0x32584C4C, 48, 0x1000, 64, 15, 4, 12
+MAGIC, HDR, SECTOR, ALIGN, ID_FIRST, ENGINES, NAME_LEN = 0x32584C4C, 48, 0x1000, 64, 15, 4, 12
+ABI = int(re.search(r"#define LP_ABI (\d+)u", (Path(__file__).resolve().parent.parent / "app" / "dsp" / "loomplug.h")
+                    .read_text()).group(1))   # (loomplug.h's, so the two never differ)
 STATE_MAX, STATE_DEF = 3072, 272           # (app/dsp/loomplug.h LP_STATE_MAX, LP_STATE_BYTES)
 AREA_LO, AREA_HI = 0x70000, 0x97000
 # the relocations that hold an address of the plugin's own: a 4-byte word, low byte first, that many bytes into the
 # place the linker names (pi32v2: a data word; a 32-bit move's immediate after its two bytes of opcode)
 WORD_AT = {"R_PI32V2_ABS32": 0, "R_PI32V2_MOV_ABS32": 2}
-DESC_STATE = 104                           # lp_desc_t.state's place (loomplug.h checks it)
+DESC_STATE = 108                           # lp_desc_t.state's place (loomplug.h checks it)
+
+
+ID_BITS, ID_NONE = 28, 64                  # (loomplug.h LP_ID_BITS, LP_ID_NONE)
+
+
+def id_of(name):
+    """a plugin's id from its name (when its lp_desc_t.id is 0): a CRC of it, in LP_ID_BITS, never 0 or LP_ID_NONE"""
+    i = zlib.crc32(name.encode() if isinstance(name, str) else name) & ((1 << ID_BITS) - 1)
+    return i if i not in (0, ID_NONE) else i ^ 1 << (ID_BITS - 1)
 
 
 def xip(off):
@@ -71,8 +84,8 @@ def try_it(src, wav):
 
 
 def link(obj, tmp, off, presets=b""):
-    """-> (the image (header and body) linked for flash offset off, the presets (loomplug.h) after its code, its engine,
-    its name, the offsets in it of the words that hold an address of its own)"""
+    """-> (the image (header and body) linked for flash offset off, the presets (loomplug.h) after its code, the engine
+    it would like (0 any), its id, its name, the offsets in it of the words that hold an address of its own)"""
     ld, elf, out = tmp / "p.ld", tmp / "p.elf", tmp / "p.bin"
     ld.write_text(f"""SECTIONS {{
     .img {xip(off) + HDR:#x} : {{ *(.text .text.*) *(.rodata .rodata.*) }}
@@ -89,12 +102,15 @@ def link(obj, tmp, off, presets=b""):
     if desc is None:
         raise SystemExit("plugin: no lp_desc_t named LP_SYMBOL")
     at = desc - xip(off) - HDR
-    abi, engine = struct.unpack_from("<2I", body, at)
-    name = body[at + 8:at + 8 + NAME_LEN].split(b"\0")[0]
+    abi, engine, pid = struct.unpack_from("<3I", body, at)
+    name = body[at + 12:at + 12 + NAME_LEN].split(b"\0")[0]
     if abi != ABI:
         raise SystemExit(f"plugin: its .abi is {abi}: LP_ABI is {ABI}")
-    if not ID_FIRST <= engine < ID_FIRST + ENGINES:
-        raise SystemExit(f"plugin: .engine {engine}: {ID_FIRST}..{ID_FIRST + ENGINES - 1}")
+    if engine and not ID_FIRST <= engine < ID_FIRST + ENGINES:
+        raise SystemExit(f"plugin: .engine {engine}: 0 (any) or {ID_FIRST}..{ID_FIRST + ENGINES - 1}")
+    pid = pid or id_of(name)
+    if not 0 < pid < 1 << ID_BITS or pid == ID_NONE:
+        raise SystemExit(f"plugin: .id {pid:#x}: 1..{(1 << ID_BITS) - 1:#x}, not {ID_NONE}")
     if not 1 <= len(name) < NAME_LEN or not all(33 <= c < 127 or c == 32 for c in name):
         raise SystemExit(f"plugin: .name: 1..{NAME_LEN - 1} plain characters")
     state = struct.unpack_from("<H", body, at + DESC_STATE)[0] if at + DESC_STATE + 2 <= len(body) else 0
@@ -108,8 +124,8 @@ def link(obj, tmp, off, presets=b""):
                 relocs.append(int(m[0], 16) - xip(off) + WORD_AT[m[2]])
     at = HDR + len(body) if presets else 0
     body += presets
-    head = struct.pack("<9I12s", MAGIC, ABI, engine, off, len(body), zlib.crc32(body), desc, at, 0xFFFFFFFF, name)
-    return head + body, engine, name.decode(), sorted(relocs)
+    head = struct.pack("<9I12s", MAGIC, ABI, pid, off, len(body), zlib.crc32(body), desc, at, 0xFFFFFFFF, name)
+    return head + body, engine, pid, name.decode(), sorted(relocs)
 
 
 def relocate(blob, relocs, base, at):
@@ -139,7 +155,7 @@ def pack(folder, out=None, wav=None, check=True):
         tool("clang", "-target", "pi32v2", f"-mcpu={build.CPU}", "-Os", "-ffp-contract=off", "-fno-builtin",
              "-fno-common", "-ffunction-sections", "-fdata-sections", "-Wall", "-Wno-unused-function",
              f"-I{ROOT / 'app' / 'dsp'}", f"-I{ROOT / 'base' / 'include'}", "-c", src, "-o", obj)
-        blob, engine, name, relocs = link(obj, tmp, AREA_LO, presets)
+        blob, engine, pid, name, relocs = link(obj, tmp, AREA_LO, presets)
         # its relocations checked: moved to other places, it is what the linker makes there, byte for byte
         for at in (AREA_LO + 0x1040, AREA_HI - ALIGN * ((len(blob) + ALIGN - 1) // ALIGN), AREA_LO + 0x12345 // ALIGN * ALIGN):
             there = link(obj, tmp, at, presets)[0]
@@ -148,23 +164,30 @@ def pack(folder, out=None, wav=None, check=True):
                                  "relocations miss: a kind of reference tools/plugin_pack.py does not know)")
     size = len(blob)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("index.txt", f"lplug 2\nabi {ABI}\nengine {engine}\nname {name}\nsize {size}\n"
+        z.writestr("index.txt", f"lplug 2\nabi {ABI}\nengine {engine}\nid {pid}\nname {name}\nsize {size}\n"
                                 f"base {AREA_LO}\npresets {presets[0] if presets else 0}\n")
         z.writestr("image.bin", blob)
         z.writestr("relocs.bin", struct.pack(f"<{len(relocs)}I", *relocs))
-    print(f"plugin   {out}  {name}: engine {engine}, {size} B of flash ({len(relocs)} relocations), "
+    print(f"plugin   {out}  {name}: id {pid:07X}, engine {engine or 'any'}, {size} B of flash ({len(relocs)} relocations), "
           f"{presets[0] if presets else 0} presets")
     return out
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("folder", type=Path)
+    ap.add_argument("folder", type=Path, nargs="?")
     ap.add_argument("-o", "--out", type=Path)
     ap.add_argument("--wav", type=Path)
     ap.add_argument("--no-check", action="store_true")
+    ap.add_argument("--id", metavar="NAME", help="print the id a plugin of that name has (to keep it when renaming: "
+                    "its lp_desc_t .id)")
     a = ap.parse_args()
-    pack(a.folder, a.out, a.wav, not a.no_check)
+    if a.id:
+        print(f"{id_of(a.id):#09x}")
+    elif a.folder:
+        pack(a.folder, a.out, a.wav, not a.no_check)
+    else:
+        ap.error("a plugin's folder, or --id NAME")
 
 
 if __name__ == "__main__":

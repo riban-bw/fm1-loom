@@ -9,16 +9,18 @@
  * on an organ, so a note starts each at a phase of its own. Vibrato and the rotary speaker are left to the track's
  * effects (univibe, chorus, tremolo): they are one for all the notes, and a plugin plays one voice.
  *
- * Engine page: the 16', 5 1/3', 8' and 4' drawbars; the Upper page the 2 2/3', 2' and the top three (1 3/5', 1 1/3'
- * and 1' together), then perc: 0 off, then the second harmonic fast, the third fast, the third slow. Each drawbar
- * in its nine steps (0..8) */
+ * Engine page: the 16', 5 1/3', 8' and 4' drawbars; the Upper page the 2 2/3', 2', 1 3/5' and 1 1/3'; the Top page
+ * the 1' and the key click's level. Each drawbar in its nine steps (0..8). The percussion is the SEL list's, the
+ * organ's four tabs: on, soft (and the drawbars as loud as without it), slow (4 s, not 1 s), third (the 2 2/3'
+ * wheel, not the 4') */
 #include "loomplug.h"
 
 #define TW_BUSES 9
 #define TW_GAIN 0.16f
 #define TW_PERC_LEVEL 1.0f
 #define TW_PERC_DRAW 0.60512f              /* the drawbars' level while the percussion is on (setBfree's normal) */
-#define TW_CLICK 0.35f
+#define TW_PERC_SOFT 0.5012f               /* (setBfree's soft percussion, -6 dB) */
+#define TW_CLICK 0.7f                      /* the click's level at full (its knob's) */
 
 /* the gears, C to B: a wheel's teeth go round (gear a / gear b) x 20 times a second (the motor's 1200 rpm, 60 Hz) */
 static const uint8_t TW_GEAR[12][2] = {{85, 104}, {71, 82}, {67, 73}, {35, 36}, {69, 67}, {12, 11},
@@ -84,7 +86,8 @@ static int tw_run(const lp_voice_t *v, float *l, float *r, int n)
 {
     tw_t *t = (tw_t *)(void *)v->state;
     float lev[TW_BUSES], out[LP_SUB];
-    const int perc = (int)v->xknob[3], ph = perc <= 42 ? 3 : 4;   /* (its wheel: 4' or 2 2/3') */
+    const int perc = v->opt[0] > 0.5f, soft = v->opt[1] > 0.5f, ph = v->opt[3] > 0.5f ? 4 : 3;   /* (its wheel: the
+                                           * 2 2/3' or the 4') */
     (void)r;
     if (t->key == 0.0f)                    /* a fresh voice: the wheels, at phases of their own */
         for (int b = 0; b < TW_BUSES; b++) {
@@ -96,18 +99,19 @@ static int tw_run(const lp_voice_t *v, float *l, float *r, int n)
         tw_tune(v, t);
     if (v->scratch[0] > 0.5f) {            /* a key down: the percussion struck again, the click */
         v->scratch[0] = 0.0f;
-        t->perc = perc > 0 ? TW_PERC_LEVEL : 0.0f;
-        t->pk = fm_expf(-6.9078f / ((perc > 84 ? 4.0f : 1.0f) * LP_SR));   /* (-60 dB in 1 s or 4 s) */
-        t->click = TW_CLICK;
+        t->perc = perc ? (soft ? TW_PERC_SOFT : TW_PERC_LEVEL) : 0.0f;
+        t->pk = fm_expf(-6.9078f / ((v->opt[2] > 0.5f ? 4.0f : 1.0f) * LP_SR));   /* (-60 dB in 1 s or 4 s) */
+        t->click = TW_CLICK * v->yknob[1] * (1.0f / 127.0f);
     }
     for (int b = 0; b < 4; b++)
         lev[b] = tw_bar(v->knob[b]);
-    lev[4] = tw_bar(v->xknob[0] * (1.0f / 127.0f));
-    lev[5] = tw_bar(v->xknob[1] * (1.0f / 127.0f));
-    lev[6] = lev[7] = lev[8] = tw_bar(v->xknob[2] * (1.0f / 127.0f));
-    if (perc > 0) {                        /* the percussion takes the 1' drawbar's contact */
+    for (int b = 0; b < 4; b++)
+        lev[4 + b] = tw_bar(v->xknob[b] * (1.0f / 127.0f));
+    lev[8] = tw_bar(v->yknob[0] * (1.0f / 127.0f));
+    if (perc) {                            /* the percussion takes the 1' drawbar's contact; at its normal level the
+                                            * drawbars are quieter */
         lev[8] = 0.0f;
-        for (int b = 0; b < TW_BUSES; b++)
+        for (int b = 0; !soft && b < TW_BUSES; b++)
             lev[b] *= TW_PERC_DRAW;
     }
     for (int i = 0; i < n; i++)
@@ -153,13 +157,13 @@ static void tw_picture(const lp_gfx_t *g, const lp_picture_t *p)
     static const uint8_t KIND[TW_BUSES] = {1, 1, 0, 0, 2, 0, 2, 2, 0};
     const int h = p->height - 16, x0 = 30;
     for (int b = 0; b < TW_BUSES; b++) {
-        const int k = b < 4 ? p->knob[b] : b < 6 ? p->xknob[b - 4] : p->xknob[2];
+        const int k = b < 4 ? p->knob[b] : b < 8 ? p->xknob[b - 4] : p->yknob[0];
         const int step = (k * 8 + 63) / 127, len = 8 + (h - 24) * step / 8, x = x0 + b * 21;
         g->rect(x, 8, 14, len, 3, KIND[b] == 0 ? LP_NOW : LP_DIM);
         if (KIND[b] == 2)
             g->rect(x + 4, 10, 6, len - 4, 2, LP_NOW);
     }
-    if (p->xknob[3])                       /* the percussion lit */
+    if (p->opt[0])                         /* the percussion lit */
         g->dot(226.0f, 14.0f, 4.0f + 3.0f * p->level, LP_NOW);
 }
 
@@ -169,9 +173,12 @@ const lp_desc_t LP_SYMBOL = {
     .name = "tonewheel",
     .page = "Upper",
     .knob = {{"16'", 127, LP_PLAIN}, {"5 1/3'", 127, LP_PLAIN}, {"8'", 127, LP_PLAIN}, {"4'", 0, LP_PLAIN}},
-    .xknob = {{"2 2/3'", 0, LP_PLAIN}, {"2'", 0, LP_PLAIN}, {"top", 0, LP_PLAIN}, {"perc", 0, LP_PLAIN}},
+    .xknob = {{"2 2/3'", 0, LP_PLAIN}, {"2'", 0, LP_PLAIN}, {"1 3/5'", 0, LP_PLAIN}, {"1 1/3'", 0, LP_PLAIN}},
     .stereo = 0,
     .cost = 5,
     .run = tw_run,
     .picture = tw_picture,
+    .page3 = "Top",
+    .yknob = {{"1'", 0, LP_PLAIN}, {"click", 64, LP_PERCENT}},
+    .opt = {{"perc", 0, LP_SWITCH}, {"perc soft", 0, LP_SWITCH}, {"perc slow", 0, LP_SWITCH}, {"perc 3rd", 0, LP_SWITCH}},
 };

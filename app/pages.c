@@ -105,7 +105,7 @@ const char *txt(const char *s, char b[static TXT_MAX])
     if (!txt_packed(s))
         return s;
     if (at >= NM_EXT0) {
-        const char *x = synth_plugin_name(LP_ID_FIRST + (at - NM_EXT0) / 10, (at - NM_EXT0) % 10);
+        const char *x = synth_plugin_name(LP_ID_FIRST + (at - NM_EXT0) / NM_EXT_N, (at - NM_EXT0) % NM_EXT_N);
         return x ? x : "";
     }
     if (at >= NM_CC0)
@@ -1066,6 +1066,10 @@ static int is_rayon(int t) { return t < NTRK && proj.trk[t].par[TP_ENGINE] == EG
 static int is_tulle(int t) { return t < NTRK && proj.trk[t].par[TP_ENGINE] == EG_TULLE; }
 static int is_lace(int t) { return t < NTRK && proj.trk[t].par[TP_ENGINE] == EG_LACE; }
 static int is_tartan(int t) { return t < NTRK && proj.trk[t].par[TP_ENGINE] == EG_TARTAN; }
+static const char *lp_name_of(int t, int k)          /* track t's added plugin's name k (synth_plugin_name); 0: none */
+{
+    return t < NTRK && synth_plugin_mine(proj.trk[t].par) ? synth_plugin_name(proj.trk[t].par[TP_ENGINE], k) : 0;
+}
 static int is_acid(int t) { return t < NTRK && proj.trk[t].par[TP_ENGINE] == EG_ACID; }   /* (its 303's own envelope:
                                                                                          * no Filter Env page) */
 /* the Slices page (P_SUB on a slice track), there while its SLICES knob is custom (never a lock's or an LFO's: not a
@@ -1115,8 +1119,11 @@ static const char *page_name_of(int p, int trk)
             return T(Players_3);                      /* (the arp's page 3 is Hold) */
         if (p == P_SUB && slices_on(trk))
             return T(Slices);
-        if (p == P_SUB && synth_plugin_name(eg, 1))
-            return synth_plugin_name(eg, 1);
+        if (p == P_SUB || p == P_KMOD) {             /* (an added plugin's pages: their own names) */
+            const char *pn = synth_plugin_name(eg, p == P_SUB ? 1 : 18);
+            if (pn)
+                return pn;
+        }
         for (uint32_t i = 0; i < sizeof OV / sizeof OV[0]; i++)
             if (OV[i].eg == eg && OV[i].pg == p)
                 return TXT(OV[i].name);
@@ -1322,7 +1329,7 @@ static __attribute__((noinline)) int grp_pages(int g, const uint8_t **out)
         if (trk == AUX_BRAIN) { *out = P_BRN; return 3; }
         if (is_aux(trk)) return 2;
         if (is_knit(trk)) { *out = P_KNP; return 6; }
-        if (is_rayon(trk) || is_tulle(trk) || is_tartan(trk)) { *out = P_RYP; return 5; }
+        if (is_rayon(trk) || is_tulle(trk) || is_tartan(trk) || lp_name_of(trk, 18)) { *out = P_RYP; return 5; }
         if (x_page(trk)) { *out = P_SUB4; return 4; }
         return 3;
     case B_ENV:
@@ -1507,6 +1514,9 @@ static int tp_page_param(int p, int k, int trk)
         return is_drum(trk) || is_midi(trk) ? -1 : TP_HPF;
     if (is_knit(trk) && p == P_SUB)                  /* knit's Levels: osc 2, sub, noise, analog (its volume: Play 2) */
         return k < 3 ? TP_X2 + k : TP_KANALOG;
+    if ((p == P_KMOD || p == P_OSC2) && lp_name_of(trk, 0))   /* an added plugin's third page (knit's Mod page's
+                                                      * bytes); its options (rayon's Ops', listed by SEL: list_build) */
+        return p == P_KMOD ? TP_KSYNC + k : TP_ROPS + k;
     if (p == P_KMOD)                                 /* knit's Mod page: sync, sweep, cross, the sub's type; rayon's
                                                       * Ops page: how ops 3 and 4 join, op 3's ratio, depth, feedback */
         return is_knit(trk) || is_tartan(trk) ? TP_KSYNC + k : is_rayon(trk) ? TP_ROPS + k
@@ -5260,6 +5270,11 @@ static void list_build(void)
         knobs = 0;
     } else if (b == B_EDIT) {
         list_sound(trk);
+        if (lp_name_of(trk, 0)) {                    /* an added plugin's options (tp_page_param: P_OSC2's; none:
+                                                      * list_tidy takes the heading away) */
+            list_head(T(more_knobs));
+            list_page_knobs(P_OSC2, 15u);
+        }
     }
     if (knobs) {                                     /* the button's knobs, page by page (FX: the page's own) */
         const uint8_t *pl;
@@ -7559,6 +7574,8 @@ static void pic_plugin(const uint8_t *p, int eg)
     for (int i = 0; i < 4; i++) {
         q.knob[i] = p[TP_E1 + i];
         q.xknob[i] = p[TP_X1 + i];
+        q.yknob[i] = p[TP_KSYNC + i];
+        q.opt[i] = p[TP_ROPS + i];
     }
     q.level = pic_lvl;
     q.frame = (uint32_t)pic_f;
@@ -9873,7 +9890,7 @@ static void draw_main(int trk)
             draw_rayon_ops(trk);
         else if (ui.page == P_KMOD && is_tulle(trk))
             draw_tulle_grain(trk);
-        else if (ui.page == P_KMOD && is_tartan(trk))
+        else if (ui.page == P_KMOD && (is_tartan(trk) || lp_name_of(trk, 0)))
             draw_engine(trk);                       /* (its morphs: the chord's levels and places, the Engine page's) */
         else if (ui.page == P_KMOD)
             draw_knit_mod(trk);

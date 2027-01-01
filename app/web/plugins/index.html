@@ -120,7 +120,7 @@ function render() {
 function renderAdded() {
   $("offered").textContent = "";
   for (const p of offered) {
-    if (extra && extra.plugs.some((q) => q.name === p.name)) continue;   // (installed: in the list below)
+    if (extra && extra.plugs.some((q) => q.id === p.id)) continue;   // (installed: in the list below)
     const li = document.createElement("li");
     const span = (cls, text) => Object.assign(document.createElement("span"), { className: cls, textContent: text });
     const b = Object.assign(document.createElement("button"), { textContent: "Install", disabled: busy || !extra });
@@ -128,7 +128,7 @@ function renderAdded() {
     b.onclick = () => work(() => addOne(p));
     const file = Object.assign(document.createElement("a"), { textContent: `${p.name}.lplug`, download: `${p.name}.lplug`,
       href: URL.createObjectURL(new Blob([p.bytes])) });
-    const facts = span("facts", `engine ${p.engine} · ${(p.size / 1024).toFixed(1)} KB · ` +
+    const facts = span("facts", `${(p.size / 1024).toFixed(1)} KB · ` +
                        (p.presets ? `${p.presets} preset${p.presets > 1 ? "s" : ""} · ` : ""));
     facts.append(file);
     li.append(span("name", p.name), facts, span("state", extra ? "Not installed" : ""), b);
@@ -145,7 +145,7 @@ function renderAdded() {
       await removeAdded(link, p);
       say(`Removed ${p.name}.`);
     });
-    li.append(span("name", p.name), span("facts", `engine ${p.engine} · ${(p.size / 1024).toFixed(1)} KB`),
+    li.append(span("name", p.name), span("facts", `${(p.size / 1024).toFixed(1)} KB`),
               span("state", p.running ? "Installed" : "Installed: restart the FM-1"), b);
     $("added").append(li);
   }

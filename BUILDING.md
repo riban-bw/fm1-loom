@@ -181,7 +181,13 @@ Its presets (`plugins/grand/presets.py`) are in the file and appear among the pr
 - `app/build/loom.plugins` only works with the firmware from the same build.
 - The web installer and `fm1_install.py` flash the listed plugins with the firmware.
 
-The plugins live in flash from `LOOM_APP_END` (0x7A000) to 0x97000, so the user sample bank keeps all 200 KB. The
+The plugins live in flash from `LOOM_APP_END` (0x7C000, `APP_END_DEFAULT` in `tools/plugin_build.py`) to 0x97000, so
+the user sample bank keeps all 200 KB. That boundary is the one trade between firmware and plugins: raise it (in 4 KB
+steps) and the firmware gets that much more room and the plugins' area that much less; lower it and the reverse. It was
+0x7A000 until 2027-01, when the firmware was full: 0x7C000 gave it 8 KB more. Moving it is safe for an update: the
+update writes the firmware up to its end, and the plugins above it stay where they are (each is found by its own
+header). The firmware's plugins move with the boundary and are written again with the update; an added plugin in
+the space the firmware or its plugins now take is lost (add it again); the installers keep added plugins at the top. The
 firmware's are packed one after another on 64-byte boundaries (sharing sectors); added plugins go anywhere free, on
 64-byte boundaries too, moved there by the installer (PLUGINS.md, Space). This ends the app area below the 0x93000
 that fm1-base supports (`tools/plugin_build.py` overrides it). The plugin code runs from the plain XIP window.

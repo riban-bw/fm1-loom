@@ -82,6 +82,7 @@ RO_RATIOS = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 
 NOOPS = ("off", 1, 0, 0)
 X_DEF = {"knit": (64, 0, 0, 0), "acid": (0, 1, 27, 0), "tulle": (80, 70, 0, 90), "lace": (0, 64, 64, 80),
          "tartan": (0, 0, 114, 0)}   # the engines' second pages as sound_default leaves them
+Y_DEF, OPT_DEF = {}, {}   # an added plugin's third page and options, as sound_default leaves them (tools/plugin_presets.py)
 NOLFO = ("off", 3, 64, "filter", 0, 1)
 ME_TARGETS = ["pitch", "E1", "E2", "E3", "E4", "X1", "X2", "X3", "X4", "O2FINE", "O2SHAPE", "KSYNC", "KSWEEP", "KCROSS",
               "KSUB", "RDEPTH", "RFB", "CUT", "RES", "FENV", "KTRK", "PAN", "HPF"]   # synth.c ME_TARGET, in order
@@ -105,7 +106,8 @@ PRESETS = []
 
 def P(name, role, engine, knobs, mode="poly", glide=0, bend=2, volume=100, amp=(0, 64, 127, 40),
       fenv=(0, 64, 0, 40), filter=("lp24", 127, 0, 64, 64), sends=(0, 0), lfo=None, fx1=None, x=None, osc2=None,
-      mod=None, ops=None, analog=0, grain=None, morph=None, fx2=None, lowcut=0, menv=(), octave=None, genres=()):
+      mod=None, ops=None, analog=0, grain=None, morph=None, fx2=None, lowcut=0, menv=(), octave=None, genres=(),
+      y=None, opt=None):
     assert role in ROLES, (name, role)
     assert engine in KNOBS, (name, engine)
     assert len(name) <= 11 and name == name.lower(), name
@@ -144,6 +146,11 @@ def P(name, role, engine, knobs, mode="poly", glide=0, bend=2, volume=100, amp=(
         assert all(isinstance(v, int) and 0 <= v <= 127 for v in e[1:6]), (name, e)
         me += [ME_TARGETS.index(t) + 1, *e[1:6], int(e[6])]
     me += list(NOMENV) * (2 - len(menv))
+    plug = engine in globals().get("PLUGIN_ENGINES", ())   # (an added plugin's: tools/plugin_presets.py sets its defaults)
+    assert plug or (y is None and opt is None), (name, "y and opt are an added plugin's")
+    ys = tuple(y if y is not None else Y_DEF.get(engine, (0,) * 4))
+    os_ = tuple(opt if opt is not None else OPT_DEF.get(engine, (0,) * 4))
+    assert len(ys) == 4 and len(os_) == 4 and all(isinstance(v, int) and 0 <= v <= 127 for v in ys + os_), (name, ys, os_)
     vals = [*[knobs[k] for k in KNOBS[engine]], glide, bend, volume, *amp, *fenv, filter[1], filter[2], filter[3],
             filter[4], *sends, lf[1], lf[2], lf[4], lf[5], *xs]
     assert all(isinstance(v, int) and 0 <= v <= 127 for v in vals), (name, vals)
@@ -151,7 +158,7 @@ def P(name, role, engine, knobs, mode="poly", glide=0, bend=2, volume=100, amp=(
     PRESETS.append(dict(name=name, role=role, engine=engine, knobs=[knobs[k] for k in KNOBS[engine]], mode=mode,
                         glide=glide, bend=bend, volume=volume, amp=tuple(amp), fenv=tuple(fenv), filter=tuple(filter),
                         sends=tuple(sends), lfo=tuple(lf), fx1=ch, x=tuple(xs), osc2=o2, mod=md, ops=op, analog=analog, grain=gr, morph=mo, fx2=ins, lowcut=lowcut, menv=tuple(me), octave=oc,
-                        genres=tuple(genres)))
+                        genres=tuple(genres), plugin=plug, y=ys, opt=os_))
 
 
 def smp(name):

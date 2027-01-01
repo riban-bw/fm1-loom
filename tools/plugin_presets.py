@@ -31,10 +31,11 @@ def knobs(src):
         return [(k.group(1), int(k.group(2))) for k in re.finditer(r'\{\s*"([^"]*)"\s*,\s*(\d+)', m.group(1))]
     if not name:
         raise SystemExit(f"plugin presets: {src}: no .name")
-    kn, xk = row("knob"), row("xknob")
+    kn, xk, yk, op = row("knob"), row("xknob"), row("yknob"), row("opt")
     if len(kn) != 4:
         raise SystemExit(f"plugin presets: {src}: four named knobs in .knob, to name in a recipe")
-    return name.group(1), [k for k, _ in kn], tuple([d for _, d in xk] + [0] * (4 - len(xk)))
+    pad = lambda r: tuple([d for _, d in r] + [0] * (4 - len(r)))   # noqa: E731
+    return name.group(1), [k for k, _ in kn], pad(xk), pad(yk), pad(op)
 
 
 def recipes(folder):
@@ -43,11 +44,11 @@ def recipes(folder):
     f = folder / "presets.py"
     if not f.exists():
         return None, []
-    name, kn, xdef = knobs(folder / f"{folder.name}.c")
+    name, kn, xdef, ydef, odef = knobs(folder / f"{folder.name}.c")
     if name in lib.KNOBS and name not in getattr(lib, "PLUGIN_ENGINES", ()):
         raise SystemExit(f"plugin presets: {name} is a firmware engine's name")
     lib.PLUGIN_ENGINES = getattr(lib, "PLUGIN_ENGINES", set()) | {name}
-    lib.KNOBS[name], lib.X_DEF[name] = kn, xdef
+    lib.KNOBS[name], lib.X_DEF[name], lib.Y_DEF[name], lib.OPT_DEF[name] = kn, xdef, ydef, odef
     was = len(lib.PRESETS)
     runpy.run_path(str(f), run_name="presets." + name)
     ps = lib.PRESETS[was:]

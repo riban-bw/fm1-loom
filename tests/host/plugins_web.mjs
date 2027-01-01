@@ -46,7 +46,8 @@ assert.deepEqual(await installPlugin(link, pack.plugs[7]), [], "back over its ow
 assert.equal((await pluginInfo(link)).stored, 0x7FF);
 await assert.rejects(readPack(new Uint8Array(100)), /not a plugin pack/);
 const plug = await readPlug(new Uint8Array(readFileSync(plugFile)));
-assert.deepEqual([plug.name, plug.engine, plug.abi], ["grand", 15, 2]);
+const ABI = Number(/#define LP_ABI (\d+)u/.exec(readFileSync(new URL("../../app/dsp/loomplug.h", import.meta.url), "utf8"))[1]);
+assert.deepEqual([plug.name, plug.engine, plug.abi], ["grand", 15, ABI]);
 {
   const img = relocate(plug, 0x5000), v = new DataView(img.buffer);
   assert.deepEqual([v.getUint32(12, true), v.getUint32(64, true), v.getUint32(149, true)],
@@ -55,13 +56,14 @@ assert.deepEqual([plug.name, plug.engine, plug.abi], ["grand", 15, 2]);
 }
 const at = await addPlugin(link, plug);
 let x = await addedInfo(link);
-assert.deepEqual(x.plugs.map((p) => [p.engine, p.at, p.running, p.name]), [[15, at, false, "grand"]]);
+assert.deepEqual(x.plugs.map((p) => [p.engine, p.id, p.at, p.running, p.name]), [[0, plug.id, at, false, "grand"]],
+  "no engine till a restart");
 assert.equal(at, Math.floor((x.area.units * x.area.align - plug.size) / 64) * 64, "at the top");
 await addPlugin(link, plug);
 await restart();
 x = await addedInfo(link);
-assert.equal(x.plugs.length, 1);
-assert.equal(x.plugs[0].running, true);
+assert.equal(x.plugs.length, 1, "the same id: replaced");
+assert.deepEqual([x.plugs[0].running, x.plugs[0].engine], [true, 15], "the engine it would like");
 await assert.rejects(addPlugin(link, { ...plug, abi: 1 }), /interface/);
 await removeAdded(link, x.plugs[0]);
 assert.equal((await addedInfo(link)).plugs.length, 0);

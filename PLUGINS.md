@@ -2,7 +2,7 @@
 
 An engine plugin is one `.lplug` file holding a sound engine: its name, knobs, screen picture and code. It is built on
 its own, without rebuilding the firmware, and it runs on any LOOM-8 firmware with the same plugin interface
-(`LP_ABI`, now 2). `plugins/grand` (a modal piano) is a full example; `plugins/template` is the one to copy.
+(`LP_ABI`, now 3). `plugins/grand` (a modal piano) is a full example; `plugins/template` is the one to copy.
 
 This is for added plugins. The engines listed in `app/plugins.list` are also installable, but they are linked with the
 firmware and only run on the build they came from (BUILDING.md, Engine plugins).
@@ -35,10 +35,13 @@ and defines one `lp_desc_t` called `LP_SYMBOL`.
 | Field | What it is |
 | --- | --- |
 | `abi` | `LP_ABI` |
-| `engine` | The engine's number, 15 to 18. Projects and presets save it, so never change it once people use your plugin. 15 is grand's, 16 tonewheel's, 17 pipes', 18 vz's: two with one number cannot be installed together |
+| `engine` | The engine number it would like, 15 to 18, or 0 for any. Only a preference: see Plugin ids |
+| `id` | Optional. 0 (the default) makes the id from the name. Projects and presets find the plugin by it |
 | `name` | Up to 11 characters, shown as the engine's name |
 | `knob[4]` | The engine page's knobs: name, default (0 to 127) and how it is shown (`LP_PLAIN`, `LP_PERCENT`, `LP_BIPOLAR`). No name, no knob |
 | `page`, `xknob[4]` | A second page: its name and knobs. Leave out for none |
+| `page3`, `yknob[4]` | A third page, after the second: its name and knobs. Leave out for none (and give a second page first) |
+| `opt[4]` | Options in the SEL list of the sound's pages, under "more knobs": a switch (`LP_SWITCH`, 0 off or 1 on, its default too) or an amount like a knob |
 | `stereo` | 1 if `run` writes the right channel too |
 | `glide` | Bit per engine knob: it moves smoothly rather than in steps |
 | `cost`, `cost_of` | A voice's CPU share, against 4 for a plain engine. The firmware uses it to limit voices |
@@ -52,7 +55,8 @@ and defines one `lp_desc_t` called `LP_SYMBOL`.
 at 44.1 kHz. The firmware applies the envelopes, filter, level and effects afterwards. Return 0 when the voice has died
 away (a struck sound), or 1 to go on until the envelope ends.
 
-`v` holds the pitch in Hz (with glide, bend and vibrato), the velocity, the note number, the knobs, and:
+`v` holds the pitch in Hz (with glide, bend and vibrato), the velocity, the note number, the knobs (`knob` 0 to 1,
+after LFOs and locks; `xknob`, `yknob` and `opt` 0 to 127, a switch 0 or 1), and:
 
 - `state`: the voice's own bytes (272, or what `.state` asks for), zeroed when the voice takes your engine up. Keep
   phases, filters and delay lines here.
@@ -76,8 +80,36 @@ The track's own limit (6 voices) and the CPU limit still apply.
 ### picture
 
 `void picture(const lp_gfx_t *g, const lp_picture_t *p)` draws with `g->line`, `g->dot`, `g->rect` and `g->curve`, in
-two colours (`LP_NOW`, `LP_DIM`), on an area 240 wide and `p->height` high. `p` has the knobs, the level and a frame
-count for movement.
+two colours (`LP_NOW`, `LP_DIM`), on an area 240 wide and `p->height` high. `p` has the knobs (all three pages' and
+the options), the level and a frame count for movement. The engine page and the third page show it.
+
+### How many knobs
+
+A track keeps a fixed set of bytes for its sound, saved in projects and presets by their place. An engine has the
+engine page's four and the second page's four of its own; an added plugin also gets eight that only other engines'
+own pages use (knit's Mod page and rayon's Ops page): its third page and its four options. So a plugin has at most
+twelve knobs on three pages and four options. More would need more bytes in every track and a new project format.
+
+### Plugin ids
+
+Every plugin has a 28-bit id. By default `plugin_pack.py` makes it from the name (a CRC), so two plugins with
+different names never clash; `.id` sets one. Keep the id once people use your plugin: a project or preset made with
+it finds it by that id. So keep the name too, or to rename a plugin, set `.id` to the old name's
+(`python3 tools/plugin_pack.py --id oldname` prints it). A plugin with the same id is the same plugin: installing it
+replaces the one that is there.
+
+The FM-1 still has four engine numbers for added plugins, 15 to 18 (its tables of knob names, voice slots and eight
+preset places are kept by number), so four can be installed at once. It gives them out each time it starts: each
+plugin gets the number it asks for in `.engine` if no other has it, else the first free one. When two ask for the
+same number, the lower id gets it. So which number a plugin has does not matter, and it can change when you install
+or remove others.
+
+A track keeps its plugin's id in its sound, with the knobs: in four bytes only knit uses (osc 2's fine, wave and
+shape, and analog), which a plugin never has. It goes into projects, user presets and copies with the sound. When a
+project or preset is opened, each track goes to whatever number its plugin has now. If the plugin is not installed,
+the track goes to a free number and stays silent with its settings kept, so it plays again once you install the
+plugin. If all four numbers are taken by other plugins, it stays silent on its old number and its knobs show `-`.
+Projects and presets from before ids take the plugin at their number, as before.
 
 ## Presets
 
@@ -106,10 +138,11 @@ sound when it is chosen. Each preset is a whole sound (about 100 bytes): count t
 
 ## Space
 
-All plugins live in one area of 116 KB between the firmware and the sample bank; the sample bank keeps its 200 KB.
+All plugins live in one area of 108 KB between the firmware and the sample bank; the sample bank keeps its 200 KB.
 The firmware's own plugins are packed at its start (78 KB with all of them). Added plugins go anywhere else, on 64-byte
 boundaries, sharing flash sectors with each other and with the firmware's: so a plugin takes its own size, not whole
-4 KB sectors. With everything installed there are about 37 KB for added plugins (grand is 8.3 KB with its presets; tonewheel, pipes and vz 3 to 4 KB each).
+4 KB sectors. With everything installed there are about 29 KB for added plugins (grand is 8.4 KB with its presets;
+tonewheel, pipes and vz 3 to 4 KB each: all four take about 20 KB).
 
 Uninstalling clears a bit in the plugin's header instead of erasing it. The engine stops at once, and a firmware
 plugin comes back with no erase while its bytes are still there. Its space is reused when another plugin needs it:

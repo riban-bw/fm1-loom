@@ -17,6 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import loom_plugins as lp  # noqa: E402
+from plugin_pack import id_of  # noqa: E402
 
 samples = (ROOT / "app" / "samples.c").read_text()
 
@@ -42,7 +43,8 @@ static uint32_t erases;
 #define LP_DESC_OFF(p, off, desc) ((desc) - (0x1000000u + (off)))
 static const lp_desc_t *eng[LP_ENGINES];
 static void synth_plugin_set(int e, const lp_desc_t *d) { eng[e - LP_ID_FIRST] = d; }
-static const lp_desc_t *synth_plugin(int e) { return eng[e - LP_ID_FIRST]; }
+static uint32_t eng_id[LP_ENGINES];
+static void synth_plugin_id_set(int e, uint32_t id) { eng_id[e - LP_ID_FIRST] = id; }
 static const uint8_t *eng_ps[LP_ENGINES];
 static int synth_plugin_presets_set(int e, const uint8_t *ps, uint32_t len) { (void)len; eng_ps[e - LP_ID_FIRST] = ps; return 1; }
 static const uint32_t SLOT_OFF[NPLUG] = {/*OFFS*/}, SLOT_SIZE[NPLUG] = {/*SIZES*/};
@@ -60,6 +62,17 @@ static int sb_data_write(uint32_t off, const uint8_t *p, uint32_t n)
     while (n--)
         flash[off++] &= *p++;
     return 0;
+}
+static uint32_t st_crc32(const void *p, uint32_t n)   /* (fm1-base's storage.c has the firmware's) */
+{
+    const uint8_t *b = p;
+    uint32_t c = 0xFFFFFFFFu;
+    while (n--) {
+        c ^= *b++;
+        for (int i = 0; i < 8; i++)
+            c = c >> 1 ^ (0xEDB88320u & (0u - (c & 1u)));
+    }
+    return ~c;
 }
 static struct { uint8_t b[400]; uint32_t n; } rp;
 static uint8_t io[4096];
@@ -141,15 +154,21 @@ BASE = 0x2000                                     # (where the test's added plug
 RELOCS = (48 + 16, 48 + 101)                      # two words of each that hold an address of its own
 
 
-def lplug(path, name, engine, body_len, abi=2):
-    """a .lplug as tools/plugin_pack.py writes it, its code made up: two words in it hold its own addresses"""
+ABI = int(re.search(r"#define LP_ABI (\d+)u", (ROOT / "app" / "dsp" / "loomplug.h").read_text()).group(1))
+
+
+def lplug(path, name, engine, body_len, abi=ABI):
+    """a .lplug as tools/plugin_pack.py writes it, its code made up: two words in it hold its own addresses; its
+    descriptor at its start, the engine it would like there (0 any), its id its name's"""
     body = bytearray(random.Random(name + str(body_len)).randrange(256) for _ in range(body_len))
+    struct.pack_into("<2I", body, 0, abi, engine)
     for i, r in enumerate(RELOCS):
         struct.pack_into("<I", body, r - 48, XIP + BASE + 48 + 8 * i)
-    head = struct.pack("<9I12s", 0x32584C4C, abi, engine, BASE, body_len, zlib.crc32(body), XIP + BASE + 48, 0,
+    pid = id_of(name)
+    head = struct.pack("<9I12s", 0x32584C4C, abi, pid, BASE, body_len, zlib.crc32(body), XIP + BASE + 48, 0,
                        0xFFFFFFFF, name.encode())
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("index.txt", f"lplug 2\nabi {abi}\nengine {engine}\nname {name}\nsize {48 + body_len}\n"
+        z.writestr("index.txt", f"lplug 2\nabi {abi}\nengine {engine}\nid {pid}\nname {name}\nsize {48 + body_len}\n"
                                 f"base {BASE}\npresets 0\n")
         z.writestr("image.bin", head + bytes(body))
         z.writestr("relocs.bin", struct.pack("<2I", *RELOCS))
@@ -186,8 +205,19 @@ def added_tests(link, d, pack):
     t = extra()["twin"]
     assert g["at"] - ALIGN < t["at"] + t["size"] <= g["at"], "right below it, in its sector"
     assert link.erases() == e0, "into erased flash: no erase"
-    refused(lambda: lp.run(link, "install", [lplug(d / "other.lplug", "other", 15, 500)], None),
-            "two plugins with one engine number")
+    lp.run(link, "install", [lplug(d / "other.lplug", "other", 15, 500)], None)
+    lp.run(link, "install", [lplug(d / "anyone.lplug", "anyone", 0, 300)], None)
+    refused(lambda: lp.run(link, "install", [lplug(d / "fifth.lplug", "fifth", 16, 200)], None),
+            "four added plugins at most")
+    link.req(0, [])
+    ran = {n: p["engine"] for n, p in extra().items()}
+    first, second = sorted(["grand", "other"], key=id_of)
+    assert ran[first] == 15 and ran["twin"] == 18, f"two would like 15: the lower id has it {ran}"
+    assert sorted([ran[second], ran["anyone"]]) == [16, 17], f"the others the first free, lowest id first {ran}"
+    assert (ran[second] < ran["anyone"]) == (id_of(second) < id_of("anyone"))
+    lp.run(link, "uninstall", ["other", "anyone"], None)
+    assert {n: p["engine"] for n, p in extra().items()} == {"grand": ran["grand"], "twin": 18}, \
+        "the engines stay till a restart"
     refused(lambda: lp.run(link, "install", [lplug(d / "new.lplug", "new", 16, 500, abi=1)], None),
             "another interface's plugin")
     lp.run(link, "install", [lplug(d / "grand2.lplug", "grand", 15, 6100)], None)
@@ -252,19 +282,22 @@ def main():
         lp.run(link, "install", ["all"], pack)
         link.req(0, [])
         assert state() == (0x7FF, 0x7FF, 0)
-        assert link.req(lp.WRITE, [0, 0, 0, 0] + lp.pack7(b"x"))[-1] == 4, "no write over a running plugin"
+        o = OFFS[0]
+        assert link.req(lp.XWRITE, [o & 0x7F, o >> 7 & 0x7F, o >> 14] + lp.pack7(b"x"))[-1] == 4, \
+            "no write over a plugin that is there"
         e0 = link.erases()
         lp.run(link, "uninstall", ["lace"], pack)
         assert state() == (0x77F, 0x77F, 0x80), "gone at once, the others stay, its bytes kept"
         assert link.erases() == e0, "no erase to uninstall"
-        assert link.req(lp.WRITE, [7, 0, 0x40, 0] + lp.pack7(bytes(256)))[-1] == 1, "no write past a slot"
-        assert link.req(lp.WRITE, [11, 0, 0, 0] + lp.pack7(b"x"))[-1] == 1, "no such plugin"
-        assert link.req(lp.ERASE, [11])[-1] == 1
+        assert link.req(lp.XREMOVE, lp.units(OFFS[7] + ALIGN))[-1] == 1, "no plugin starts there"
+        assert link.req(lp.XREMOVE, lp.units(OFFS[7]))[-1] == 0 and state() == (0x77F, 0x7FF, 0), \
+            "taken back by its state alone: no write"
+        assert link.req(lp.XREMOVE, lp.units(OFFS[7]))[-1] == 0 and state() == (0x77F, 0x77F, 0x80), "and away again"
         lp.install(link, 7, "lace", plugs[7][2])
         assert state() == (0x77F, 0x7FF, 0) and link.erases() == e0, "back at once, no erase"
         link.req(0, [])
         assert state() == (0x7FF, 0x7FF, 0)
-        link.req(lp.ERASE, [1])
+        link.req(lp.XREMOVE, lp.units(OFFS[1]))
         refused(lambda: lp.install(link, 1, "rayon", image(1, 500, BUILD + 1)), "another build's plugin was taken")
         refused(lambda: lp.run(link, "list", [], (BUILD + 1, plugs)), "another build's pack was taken")
         lp.install(link, 1, "rayon", plugs[1][2], {k: p[2] for k, p in enumerate(plugs)})

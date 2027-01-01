@@ -127,18 +127,50 @@ static int pp_run(const lp_voice_t *v, float *l, float *r, int n)
     return 1;
 }
 
-/* a row of pipes: each stop's, as tall as it is long, lit as it is drawn */
+/* the stops' pipes, each as long as its stop's foot (the bourdon 16' tallest, the mixture's three short ranks) and
+ * drawn dim; each filled bright from its foot as far as its stop is drawn, so the picture follows the knob all the
+ * way. A stopped pipe (flute, bourdon) has its cap, the trumpet its flared bell. While it plays the fill moves with the
+ * sound */
+LP_INLINE void pp_pipe(const lp_gfx_t *g, int x, int w, int top, int base, float amt, int kind)
+{
+    const int h = base - top, f = (int)((float)h * amt + 0.5f);
+    if (kind == 2) {                       /* the trumpet: its resonator widening up to its bell, three pieces */
+        for (int k = 0; k < 3; k++) {
+            const int y = top + k * h / 3, hh = h / 3 + 1, ww = w - 2 * k - 2 * (k == 2), xx = x + (w - ww) / 2;
+            const int fill = f - (base - (y + hh));
+            g->rect(xx, y, ww, hh, 1, LP_DIM);
+            if (fill > 0)
+                g->rect(xx, y + hh - (fill < hh ? fill : hh), ww, fill < hh ? fill : hh, 1, LP_NOW);
+        }
+        return;
+    }
+    g->rect(x, top, w, h, 2, LP_DIM);
+    if (f > 0)
+        g->rect(x, base - f, w, f, 2, LP_NOW);
+    if (kind == 1)                         /* a stopped pipe's cap */
+        g->rect(x - 2, top - 3, w + 4, 3, 1, amt > 0.0f ? LP_NOW : LP_DIM);
+    if (f > h / 5)                         /* its mouth, across the fill */
+        g->rect(x + 2, base - h / 5, w - 4, 2, 1, LP_DIM);
+}
 static void pp_picture(const lp_gfx_t *g, const lp_picture_t *p)
 {
-    static const uint8_t LEN[6] = {8, 8, 4, 2, 16, 8};
-    const int base = p->height - 8;
+    /* bourdon 16', principal 8', flute 8', trumpet 8', octave 4', then the mixture */
+    static const uint8_t LEN[5] = {16, 8, 8, 8, 4}, WIDE[5] = {18, 14, 16, 16, 11}, KIND[5] = {1, 0, 1, 2, 0};
+    const uint8_t amt[6] = {p->xknob[0], p->knob[0], p->knob[1], p->xknob[1], p->knob[2], p->knob[3]};
+    const int base = p->height - 10, tall = base - 18;
+    const float sway = 0.04f * p->level * fm_sin_turns((float)p->frame * 0.11f);
+    int x = 22;
     for (int s = 0; s < 6; s++) {
-        const int k = s < 4 ? p->knob[s] : p->xknob[s - 4];
-        const int h = 10 + (base - 24) * LEN[s] / 16, x = 34 + s * 32, w = s == 5 ? 10 : 14;
-        g->rect(x, base - h, w, h, 2, k > 8 ? LP_NOW : LP_DIM);
-        g->rect(x + 2, base - h + h / 3, w - 4, 3, 1, LP_DIM);   /* (its mouth) */
+        const float a = (float)amt[s] * (1.0f / 127.0f), shown = a > 0.0f ? fm_clampf(a + a * sway, 0.0f, 1.0f) : 0.0f;
+        const int w = s < 5 ? WIDE[s] : 6;
+        if (s < 5) {
+            pp_pipe(g, x, w, base - tall * LEN[s] / 16, base, shown, KIND[s]);
+        } else {                           /* the mixture: three ranks, each shorter */
+            for (int r = 0; r < 3; r++)
+                pp_pipe(g, x + r * 9, w, base - tall * (3 - r) / 14, base, shown, 0);
+        }
+        x += (s < 5 ? w : 27) + 16;
     }
-    (void)p->level;
 }
 
 const lp_desc_t LP_SYMBOL = {

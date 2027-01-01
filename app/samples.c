@@ -265,7 +265,6 @@ static int smp_frame(const uint8_t *p, uint32_t n)
         rp_byte(0);
         break;
 #if LOOM_PLUGINS
-    case PL_INFO: case PL_ERASE: case PL_WRITE: case PL_END:
     case PL_XINFO: case PL_XERASE: case PL_XWRITE: case PL_XMAP: case PL_XREMOVE:
         plug_frame(cmd, a, na);
         break;

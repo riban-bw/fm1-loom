@@ -57,8 +57,8 @@ static void picture(const lp_gfx_t *g, const lp_picture_t *p)
 
 const lp_desc_t LP_SYMBOL = {
     .abi = LP_ABI,
-    .engine = 18,                     /* 15..18, yours alone on an FM-1 (15 grand, 16 tonewheel, 17 pipes, 18 vz) */
-    .name = "twin",                   /* what the FM-1 calls the engine */
+    .engine = 0,                      /* the engine number it would like (15..18), or 0: any (it is found by its id) */
+    .name = "twin",                   /* what the FM-1 calls the engine; its id too (keep it, or give .id) */
     .knob = {{"detune", 30, LP_PLAIN}, {"sub", 40, LP_PERCENT}, {"width", 90, LP_PERCENT}},
     .stereo = 1,
     .glide = 0x7,

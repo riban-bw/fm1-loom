@@ -496,6 +496,11 @@ static const lp_desc_t *volatile lp_eng[LP_ENGINES] __attribute__((section(".spa
 #else
 static const lp_desc_t *volatile lp_eng[LP_ENGINES];
 #endif
+#if defined(LOOM_PLUGINS) && LOOM_PLUGINS && !defined(PLAT_HOST)
+static uint32_t lp_idv[LP_ENGINES] __attribute__((section(".spare")));   /* (their ids: plug_boot sets them) */
+#else
+static uint32_t lp_idv[LP_ENGINES];
+#endif
 static inline const lp_desc_t *lp_of(int e) { return e >= LP_ID_FIRST && e < NENGINE ? lp_eng[e - LP_ID_FIRST] : 0; }
 void synth_plugin_set(int e, const lp_desc_t *d)
 {
@@ -503,12 +508,51 @@ void synth_plugin_set(int e, const lp_desc_t *d)
         lp_eng[e - LP_ID_FIRST] = d;
 }
 const lp_desc_t *synth_plugin(int e) { return lp_of(e); }
+void synth_plugin_id_set(int e, uint32_t id)
+{
+    if (e >= LP_ID_FIRST && e < NENGINE)
+        lp_idv[e - LP_ID_FIRST] = id;
+}
+uint32_t synth_plugin_id(int e) { return e >= LP_ID_FIRST && e < NENGINE && lp_of(e) ? lp_idv[e - LP_ID_FIRST] : 0u; }
+int synth_plugin_bound(int e, uint32_t id)
+{
+    int f = -1;
+    if (e < LP_ID_FIRST || e >= NENGINE || !LP_ID_OK(id))
+        return e;
+    for (int i = LP_ID_FIRST; i < NENGINE; i++) {
+        if (lp_of(i) && lp_idv[i - LP_ID_FIRST] == id)
+            return i;
+        if (!lp_of(i) && (f < 0 || i == e))
+            f = i;
+    }
+    return f >= 0 ? f : e;
+}
+void synth_plugin_bind(uint8_t *par)
+{
+    const int e = par[TP_ENGINE];
+    if (e < LP_ID_FIRST || e >= NENGINE)
+        return;
+    if (LP_ID_OK(tp_lpid(par)))
+        par[TP_ENGINE] = (uint8_t)synth_plugin_bound(e, tp_lpid(par));
+    else if (synth_plugin_id(e))
+        tp_lpid_set(par, synth_plugin_id(e));    /* (before ids: its engine's plugin, as then) */
+}
+int synth_plugin_mine(const uint8_t *par)
+{
+    const uint32_t have = synth_plugin_id(par[TP_ENGINE]), id = tp_lpid(par);
+    return !have || !LP_ID_OK(id) || id == have;
+}
+/* its knobs of page pg: 0 the engine page's, 1 the second's, 2 the third's, 3 its options */
+static const lp_knob_t *lp_row(const lp_desc_t *d, int pg)
+{
+    return pg == 0 ? d->knob : pg == 1 ? d->xknob : pg == 2 ? d->yknob : d->opt;
+}
 const char *synth_plugin_name(int e, int k)
 {
     const lp_desc_t *d = lp_of(e);
     if (!d)
         return 0;
-    return k == 0 ? d->name : k == 1 ? d->page : k < 6 ? d->knob[k - 2].name : d->xknob[k - 6].name;
+    return k == 0 ? d->name : k == 1 ? d->page : k >= 18 ? d->page3 : lp_row(d, (k - 2) >> 2)[(k - 2) & 3].name;
 }
 static int e_glide(int e)
 {
@@ -3703,15 +3747,15 @@ static void lp_init(voice_t *v)
         z[i] = 0.0f;
 }
 _Static_assert(sizeof(lc_slot_t) >= LP_STATE_BYTES, "an added plugin's state in a lace slot");
+_Static_assert(__builtin_offsetof(lp_voice_t, opt) == __builtin_offsetof(lp_voice_t, xknob) + 8 * sizeof(float), "lp_run's copy in a row");
 static __attribute__((noinline)) void lp_run(voice_t *v, const lp_desc_t *d, float *xl, float *xr, int m)
 {
     lp_voice_t p;
     p.freq = v->c.freq;
     p.vel = v->vel;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 4; i++)
         p.knob[i] = v->c.e[i];
-        p.xknob[i] = v->c.ex[10 + i];
-    }
+    __builtin_memcpy(p.xknob, &v->c.ex[10], 12 * sizeof(float));   /* (the second page's, the third's, the options: in a row) */
     p.state = (float *)sl_at(sl_pool(v->engine), v->tws);
     p.scratch = v->o;
     p.rng = &v->rng;
@@ -4314,7 +4358,7 @@ void synth_note_on(synth_t *s, int trk, int note, int vel, int glide_ms, uint32_
             lfo_retrigger(s, trk);               /* (its LFO: engine.c sends it) */
         return;                                  /* dsp/drumline.c plays a kit's; a MIDI track's go out only */
     }
-    if (!synth_has_engine(P(s, trk, TP_ENGINE)))
+    if (!synth_has_engine(P(s, trk, TP_ENGINE)) || !synth_plugin_mine(s->par[trk]))
         return;                                  /* its plugin is not installed */
     t = &s->t[trk];
     mode = trk_vmode(s, trk);
@@ -5361,6 +5405,13 @@ static __attribute__((noinline)) int voice_pages(synth_t *s, voice_t *v, const u
                 xv = glide_to(c->ex[10 + i], xv);
             moved |= xv != c->ex[10 + i];
             c->ex[10 + i] = xv;
+        }
+    if (v->engine >= LP_ID_FIRST)            /* an added plugin's third page, its options (lp_run) */
+        for (i = 0; i < 4; i++) {
+            float yv = (float)P2(s, trk, TP_KSYNC + i), ov = (float)P2(s, trk, TP_ROPS + i);
+            moved |= yv != c->ex[14 + i] || ov != c->ex[18 + i];
+            c->ex[14 + i] = yv;
+            c->ex[18 + i] = ov;
         }
     if (v->engine == EG_TARTAN)              /* its Morph page (knit's Mod page's bytes: tt_prep): the voices'
                                               * levels and places glide too */
@@ -7032,10 +7083,11 @@ static const tp_info_t LFO_PARAM_AMP = {NM(target), 0, 3, 0, PK_NAMES, AMPP_N};
 #else
 #define SY_SPARE __attribute__((section(".spare")))
 #endif
-static tp_info_t eknob[NENGINE][4] SY_SPARE;
-static tp_info_t lp_x[LP_ENGINES][4] SY_SPARE;
+static tp_info_t eknob[LP_ID_FIRST][4] SY_SPARE;   /* (the added plugins': lp_knob_of) */
 #if __has_include("names_at.h")
-#define LP_NAME(e, k, s) ((name_t)(NM_EXT0 + ((e) - LP_ID_FIRST) * 10 + (k)))
+#define LP_NAME(e, k, s) ((name_t)(NM_EXT0 + ((e) - LP_ID_FIRST) * NM_EXT_N + (k)))   /* (synth_plugin_name's k) */
+_Static_assert((uint16_t)(NM_EXT0 + LP_ENGINES * NM_EXT_N - 1u) == NM_EXT0 + LP_ENGINES * NM_EXT_N - 1u,
+               "the added plugins' names in a name's 16 bits");
 #else
 #define LP_NAME(e, k, s) (s)
 #endif
@@ -7055,7 +7107,7 @@ static uint8_t eknob_ready;
 static void eknob_init(void)
 {
     int e, k;
-    for (e = 0; e < NENGINE; e++) {
+    for (e = 0; e < LP_ID_FIRST; e++) {
         for (k = 0; k < 4; k++) {
             tp_info_t *i = &eknob[e][k];
             i->name = NAME_OF(nm_at(EG_KNOB, e * 4 + k));
@@ -7064,29 +7116,6 @@ static void eknob_init(void)
             i->def = EG_DEF[e][k];
             i->kind = PK_NN;
             i->names = 0;
-            if (lp_of(e)) {
-                const lp_knob_t *a = &lp_of(e)->knob[k], *x = &lp_of(e)->xknob[k];
-                tp_info_t *j = &lp_x[e - LP_ID_FIRST][k];
-                if (a->name) {
-                    i->name = LP_NAME(e, 2 + k, a->name);
-                    i->def = a->def;
-                    i->kind = a->kind == LP_PERCENT ? PK_PCT : a->kind == LP_BIPOLAR ? PK_BIP : PK_NN;
-                }
-                j->name = x->name ? LP_NAME(e, 6 + k, x->name) : NM_NONE;
-                j->lo = 0;
-                j->hi = x->name ? 127 : 0;
-                j->def = x->def;
-                j->kind = x->kind == LP_PERCENT ? PK_PCT : x->kind == LP_BIPOLAR ? PK_BIP : PK_NN;
-                j->names = 0;
-            } else if (e >= LP_ID_FIRST) {
-                tp_info_t *j = &lp_x[e - LP_ID_FIRST][k];
-                j->name = NM_BLANK;
-                j->lo = 0;
-                j->hi = 127;
-                j->def = 0;
-                j->kind = PK_NN;
-                j->names = 0;
-            }
             if (e == EG_JACQUARD && k == 0) {
                 i->hi = WT_NTABLE - 1;           /* (and the user wavetables there: tp_info_par) */
                 i->kind = PK_NAMES;
@@ -7219,6 +7248,31 @@ static const tp_info_t *lparam_of(int e)
     return &lparam;
 }
 
+/* an added plugin's knob k: page 0 the engine page's, 1 the second's, 2 the third's, 3 its options (the SEL list's),
+ * made when asked into the drum models' ring (it changes with what is installed). No name: no knob. Not installed:
+ * the project's values kept whatever they are (0..127) */
+static const tp_info_t LPID_P = {NM_NONE, 0, 127, 0, PK_NUM, 0};   /* (a plugin's id in the sound: tp_lpid) */
+static const tp_info_t *lp_knob_in(const lp_desc_t *d, int e, int page, int k)   /* d 0: not installed */
+{
+    static const uint8_t KIND[4] = {PK_NN, PK_PCT, PK_BIP, PK_SWITCH};
+    const lp_knob_t *a = d ? &lp_row(d, page)[k] : 0;
+    tp_info_t *i = &dk_ring[dk_at++ & 15u];
+    (void)e;                                     /* (the host's names are the plugin's own: LP_NAME) */
+    i->lo = 0;
+    i->hi = d ? 0 : 127;
+    i->def = 0;
+    i->kind = PK_NN;
+    i->names = 0;
+    i->name = NM_NONE;                           /* ("-": not installed, the project's values kept, 0..127) */
+    if (a && a->name) {
+        i->name = LP_NAME(e, 2 + page * 4 + k, a->name);
+        i->def = a->def;
+        i->kind = KIND[a->kind & 3u];
+        i->hi = a->kind == LP_SWITCH ? 1 : 127;
+    }
+    return i;
+}
+static const tp_info_t *lp_knob_of(int e, int page, int k) { return lp_knob_in(lp_of(e), e, page, k); }
 static const tp_info_t *dknob_of(int m, int k)   /* model m's knob k (0..7) */
 {
     tp_info_t *i;
@@ -7268,7 +7322,7 @@ const tp_info_t *tp_info(int p, int engine)
     if (p >= TP_E1 && p <= TP_E4) {
         if (engine < 0 || engine >= NENGINE)
             engine = EG_KNIT;
-        return &eknob[engine][p - TP_E1];
+        return engine >= LP_ID_FIRST ? lp_knob_of(engine, 0, p - TP_E1) : &eknob[engine][p - TP_E1];
     }
     if (engine == EG_MIDI && midi_cc_of(p) >= 0)
         return &MIDI_CC_P[midi_cc_of(p)];
@@ -7277,7 +7331,7 @@ const tp_info_t *tp_info(int p, int engine)
              : engine == EG_KNIT ? &KNIT_X_P[p - TP_X1] : engine == EG_SAMPLE ? &SAMPLE_X_P[p - TP_X1]
              : engine == EG_ACID ? &ACID_X_P[p - TP_X1] : engine == EG_TULLE ? &TULLE_X_P[p - TP_X1]
              : engine == EG_LACE ? &LACE_X_P[p - TP_X1]
-             : engine >= LP_ID_FIRST && engine < NENGINE ? &lp_x[engine - LP_ID_FIRST][p - TP_X1]
+             : engine >= LP_ID_FIRST && engine < NENGINE ? lp_knob_of(engine, 1, p - TP_X1)
              : engine == EG_TARTAN ? &TARTAN_X_P[p - TP_X1] : &NONE_P;
     if (engine == EG_ACID) {                     /* its 303's filter and envelope; no glide, one mode, one filter */
         if (p >= TP_CUT && p <= TP_KTRK)
@@ -7299,17 +7353,20 @@ const tp_info_t *tp_info(int p, int engine)
         return &DRUMP[(p - TP_DRUM0) % DP_N];
     if (tp_is_dknob2(p))
         return &DRUMX_P;
+    if (engine >= LP_ID_FIRST && engine < NENGINE && tp_is_lpid(p))
+        return &LPID_P;
     if (p == TP_O2FINE || p == TP_O2WAVE || p == TP_O2SHAPE)   /* (their ranges on any engine, so a project's check
                                                   * keeps them; knit's Osc 2 page shows them) */
         return p == TP_O2FINE ? &O2FINE_P : p == TP_O2WAVE ? &O2WAVE_P : &O2SHAPE_P;
     if (p == TP_RUP)
         return &RUP_P;
     if (p >= TP_KSYNC && p <= TP_KSUB)            /* knit's Mod page (their ranges on any engine, as osc 2's); tulle's
-                                                  * Grain page on a tulle track */
-        return engine == EG_TULLE ? &TULLE_G_P[p - TP_KSYNC] : engine == EG_TARTAN ? &TARTAN_M_P[p - TP_KSYNC]
+                                                  * Grain page on a tulle track; an added plugin's third page */
+        return engine >= LP_ID_FIRST && engine < NENGINE ? lp_knob_of(engine, 2, p - TP_KSYNC)
+             : engine == EG_TULLE ? &TULLE_G_P[p - TP_KSYNC] : engine == EG_TARTAN ? &TARTAN_M_P[p - TP_KSYNC]
              : &KMOD_P[p - TP_KSYNC];
-    if (p >= TP_ROPS && p <= TP_RFB)              /* rayon's Ops page (the same) */
-        return &ROPS_P[p - TP_ROPS];
+    if (p >= TP_ROPS && p <= TP_RFB)              /* rayon's Ops page (the same); an added plugin's options */
+        return engine >= LP_ID_FIRST && engine < NENGINE ? lp_knob_of(engine, 3, p - TP_ROPS) : &ROPS_P[p - TP_ROPS];
     if (p == TP_KANALOG)
         return &KANALOG_P;
     if (p == TP_HPF)
@@ -7485,6 +7542,16 @@ const tp_info_t *tp_info_par(int p, const uint8_t *par)
         eknob_init();
     if (tp_is_player_control(p))
         return tp_player_info(p, par[TP_PLAYER]);
+    if (engine >= LP_ID_FIRST && engine < NENGINE) {   /* (an added plugin's: its id; another's sound: as not installed,
+                                                  * its values kept) */
+        const int pg = p >= TP_E1 && p <= TP_E4 ? 0 : p >= TP_X1 && p <= TP_X4 ? 1 : p >= TP_KSYNC && p <= TP_KSUB ? 2
+                     : p >= TP_ROPS && p <= TP_RFB ? 3 : -1;
+        static const uint16_t AT[4] = {TP_E1, TP_X1, TP_KSYNC, TP_ROPS};
+        if (tp_is_lpid(p))
+            return &LPID_P;
+        if (pg >= 0 && !synth_plugin_mine(par))
+            return lp_knob_in(0, engine, pg, p - AT[pg]);
+    }
     if (p == TP_E1 && engine == EG_JACQUARD)    /* (the table: the built-ins and the bank's wavetables) */
         eknob[EG_JACQUARD][0].hi = (int16_t)(WT_NTABLE - 1 + smp_wt_count());
     if ((p >= TP_CAMT && p <= TP_CTONE) || (p >= TP_I1 && p <= TP_I3) || p >= TP_S1K3) {   /* a slot's knobs and
@@ -7853,6 +7920,14 @@ void sound_default(uint8_t *par, int engine)
     par[TP_RRATIO] = 1;
     par[TP_RDEPTH] = par[TP_RFB] = 0;
     par[TP_KANALOG] = 0;
+    if (engine >= LP_ID_FIRST) {                 /* an added plugin's third page and options, its id */
+        for (k = 0; k < 4; k++) {
+            par[TP_KSYNC + k] = tp_info(TP_KSYNC + k, engine)->def;
+            par[TP_ROPS + k] = tp_info(TP_ROPS + k, engine)->def;
+        }
+        if (synth_plugin_id(engine))
+            tp_lpid_set(par, synth_plugin_id(engine));
+    }
     par[TP_ITYPE] = par[TP_I1] = par[TP_I2] = par[TP_I3] = 0;   /* (slot 2 off) */
     par[TP_HPF] = 0;                             /* (no low cut) */
     par[TP_S1K3] = 0;
@@ -8023,6 +8098,8 @@ void preset_sound(uint8_t *par, int k)
             for (int i = 0; i < p[2]; i++)
                 all[(p[0] | p[1] << 8) + i] = p[3 + i];
         all[TP_ENGINE] = (uint8_t)preset_eng(k);
+        if (synth_plugin_id(all[TP_ENGINE]))         /* (its plugin's: a preset never sets them) */
+            tp_lpid_set(all, synth_plugin_id(all[TP_ENGINE]));
         for (int i = 0; i < PS_N; i++) {         /* (the sound alone, as a factory preset's) */
             const int at = i < NTP_SOUND ? i : PS_X[i - NTP_SOUND];
             par[at] = all[at];

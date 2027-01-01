@@ -53,14 +53,19 @@ def fields(p):
     o2, md, op = p["osc2"], p["mod"], p["ops"]
     f += [("O2FINE", o2[2]), ("O2WAVE", "O2W_" + (o2[0].upper()[:3] if o2[0] == "triangle" else o2[0].upper())),
           ("O2SHAPE", o2[1])]
-    if p["engine"] == "tartan":                  # (tartan's Morph page in knit's Mod page's bytes)
+    if p.get("plugin"):                          # (an added plugin's third page and options: knit's Mod, rayon's Ops)
+        f += list(zip(("KSYNC", "KSWEEP", "KCROSS", "KSUB"), p["y"]))
+    elif p["engine"] == "tartan":                # (tartan's Morph page in knit's Mod page's bytes)
         f += list(zip(("KSYNC", "KSWEEP", "KCROSS", "KSUB"), p["morph"]))
     elif p["engine"] != "tulle":                 # (tulle's Grain page in knit's Mod page's bytes)
         f += [("KSYNC", int(md[0])), ("KSWEEP", md[1]), ("KCROSS", md[2]), ("KSUB", "KS_" + md[3].upper().replace(" ", "_"))]
     else:
         f += [("KSYNC", p["grain"][0]), ("KSWEEP", p["grain"][1]), ("KCROSS", 0), ("KSUB", 0)]
-    f += [("ROPS", "RO_" + op[0].upper()), ("RRATIO", lib.RO_RATIOS.index(op[1])), ("RDEPTH", op[2]), ("RFB", op[3]),
-          ("KANALOG", p["analog"])]
+    if p.get("plugin"):
+        f += list(zip(("ROPS", "RRATIO", "RDEPTH", "RFB"), p["opt"])) + [("KANALOG", p["analog"])]
+    else:
+        f += [("ROPS", "RO_" + op[0].upper()), ("RRATIO", lib.RO_RATIOS.index(op[1])), ("RDEPTH", op[2]),
+              ("RFB", op[3]), ("KANALOG", p["analog"])]
     ins = p["fx2"]
     f += [("ITYPE", "EF_" + ins[0].upper()), ("I1", ins[1]), ("I2", ins[2]), ("I3", ins[3]), ("HPF", p["lowcut"])]
     f += [("S1K3", ch[3])] + [(f"S1X{i + 1}", v) for i, v in enumerate(ch[5:])] + [("S2MIX", ins[4])]

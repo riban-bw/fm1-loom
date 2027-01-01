@@ -27,7 +27,11 @@ NAMES = ("knit", "rayon", "jacquard", "bellows", "braids", "sample", "tulle", "l
 ENGINES = {"braids": "cane, voile", "sample": "sample, slice"}
 ALIASES = {"cane": "braids", "voile": "braids", "slice": "sample", "drum": "kit", "drums": "kit",
            "drumline": "kit", "d909": "kit", "digisophie": "kit"}
-APP_END = int(os.environ.get("LOOM_APP_END", "0x7A000"), 0)
+# where the firmware ends and the plugins' area starts: the one trade between the two (code above the firmware's end is
+# the area's bytes; a firmware built with a higher end takes room from the added plugins, one with a lower end gives
+# it back). 0x7A000 until 2027-01 (the firmware was full), 0x7C000 since: 8 KB more for the firmware
+APP_END_DEFAULT = 0x7C000
+APP_END = int(os.environ.get("LOOM_APP_END") or hex(APP_END_DEFAULT), 0)
 DATA_LO = 0x97000
 SECTOR = 0x1000
 ALIGN = 64                  # (app/dsp/loomplug.h LP_ALIGN)

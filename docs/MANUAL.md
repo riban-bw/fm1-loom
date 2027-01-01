@@ -608,7 +608,9 @@ A tonewheel organ with nine drawbars, percussion and key click, based on [setBfr
 | 8' | The note itself |
 | 4' | The octave |
 
-The **Upper** page has 2 2/3', 2', TOP (the 1 3/5', 1 1/3' and 1' drawbars together) and PERC. Each drawbar moves in nine steps, 0 to 8, as on the organ. PERC is off at 0, then the 4' (second harmonic) fast, the 2 2/3' (third) fast, and the third slow: it sounds when a key goes down, takes the 1' drawbar and makes the others a little quieter, as the real one does. Give the amp envelope a short attack and release and full sustain. Vibrato and the rotary speaker are effects: put univibe, chorus or tremolo on the track.
+The **Upper** page has the 2 2/3', 2', 1 3/5' and 1 1/3' drawbars, and the **Top** page the 1' drawbar and CLICK, the key click's level. Each drawbar moves in nine steps, 0 to 8, as on the organ.
+
+The percussion is on the **SEL** list, under "more knobs", as the organ's four switches: PERC turns it on, PERC SOFT makes it quieter (and leaves the drawbars as loud as without it), PERC SLOW makes it fade in 4 seconds instead of 1, and PERC 3RD sounds the third harmonic (2 2/3') instead of the second (4'). It sounds when a key goes down and takes the 1' drawbar, as on the real organ. Give the amp envelope a short attack and release and full sustain. Vibrato and the rotary speaker are effects: put univibe, chorus or tremolo on the track.
 
 ### Pipes
 

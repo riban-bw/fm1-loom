@@ -9,7 +9,9 @@
 #include <stdint.h>
 #include "fastmath.h"
 
-#define LP_ABI 2u                     /* 2 since 2027-01: placed by the byte (at), its state word, its state's size */
+#define LP_ABI 4u                     /* 2 since 2027-01: placed by the byte (at), its state word, its state's size;
+                                       * 3: a third page and the SEL list's options; 4: its id (the header's, the
+                                       * description's), its engine number only where it would like to be */
 /* in the flash a plugin starts at any LP_ALIGN boundary of the plugins' area with this header (lp_hdr_t), then its
  * code and constants; plugins share sectors. It runs in place, so it is linked for that very place: a .lplug holds
  * one image and the places in it that hold an address of its own (relocs.bin: each a 4-byte word, low byte first, at
@@ -19,7 +21,8 @@
 #define LP_ALIGN 64u
 #define LP_HDR 48u
 typedef struct {
-    uint32_t magic, abi, engine;
+    uint32_t magic, abi;
+    uint32_t id;                      /* the plugin's id (LP_ID_OK: tools/plugin_pack.py, lp_desc_t.id or its name's) */
     uint32_t at;                      /* the flash offset it is linked for (a multiple of LP_ALIGN) */
     uint32_t len, crc;                /* of what follows the header */
     uint32_t desc;                    /* the address of its lp_desc_t */
@@ -40,8 +43,14 @@ _Static_assert(sizeof(lp_hdr_t) == LP_HDR, "the header");
 #define LP_SUB 16                     /* run() is asked for at most this many samples */
 #define LP_STATE_BYTES 272u           /* a voice's state (float aligned) when lp_desc_t.state is 0 */
 #define LP_STATE_MAX 3072u            /* the most it may ask for */
-#define LP_ID_FIRST 15                /* engine numbers of added plugins, saved in projects and presets */
+#define LP_ID_FIRST 15                /* the engine numbers the added plugins are given, four places (the FM-1 gives
+                                       * each its place at the start: the one it would like, if free, else the first
+                                       * free). A track keeps its plugin's id in its sound (synth.h tp_lpid), so a
+                                       * project or preset finds it at whatever place it has */
 #define LP_ENGINES 4
+#define LP_ID_BITS 28                 /* an id: 28 bits (the sound keeps it in four of its 7-bit bytes) */
+#define LP_ID_NONE 64u                /* what a sound holds there with no id (knit's, or before ids): 0 or this */
+#define LP_ID_OK(id) ((id) < (1u << LP_ID_BITS) && (id) != 0u && (id) != LP_ID_NONE)
 #define LP_NAME_LEN 12                /* with the closing 0 */
 #define LP_INLINE static inline __attribute__((always_inline))
 
@@ -51,6 +60,8 @@ typedef struct {
     float vel;                        /* 0..1 */
     float knob[4];                    /* the engine page's knobs, 0..1, after LFOs and locks */
     float xknob[4];                   /* the second page's, 0..127 */
+    float yknob[4];                   /* the third page's, 0..127 */
+    float opt[4];                     /* the SEL list's options, 0..127 (a switch: 0 or 1) */
     float *state;                     /* lp_desc_t.state bytes, zeroed when a voice takes the engine up */
     float *scratch;                   /* 16 floats, zeroed likewise; scratch[0] is set to 1 at each note on */
     uint32_t *rng;                    /* the voice's random state (lp_rand) */
@@ -70,18 +81,24 @@ typedef struct {
     float level;                      /* how loud the track is, 0..1 */
     uint32_t frame;                   /* counts up for movement */
     int height;
+    uint8_t yknob[4], opt[4];         /* the third page's, the options (as lp_voice_t's) */
 } lp_picture_t;
 
-enum { LP_PLAIN, LP_PERCENT, LP_BIPOLAR };   /* how a knob shows its 0..127 (bipolar: 64 is 0) */
+enum { LP_PLAIN, LP_PERCENT, LP_BIPOLAR, LP_SWITCH };   /* how a knob shows its 0..127 (bipolar: 64 is 0); a switch is
+                                       * 0 (off) or 1 (on), its default too */
 typedef struct {
     const char *name;                 /* short: what fits under a knob (about 8 letters); 0: no knob */
     uint8_t def, kind;
 } lp_knob_t;
 
-/* what a plugin is. abi, engine and name must stay first (tools/plugin_pack.py reads them) */
+/* what a plugin is. abi, engine, id and name must stay first (tools/plugin_pack.py reads them) */
 typedef struct lp_desc {
     uint32_t abi;                     /* LP_ABI */
-    uint32_t engine;                  /* LP_ID_FIRST .. LP_ID_FIRST + LP_ENGINES - 1 (15..18); 15 is plugins/grand's */
+    uint32_t engine;                  /* the engine number it would like (15..18), 0: any. Two plugins may ask for one:
+                                       * the second goes to another */
+    uint32_t id;                      /* 0: its name's (tools/plugin_pack.py, a CRC of it). Projects and presets find
+                                       * the plugin by it: keep it (and so its name, when 0) once people use it. Give
+                                       * one to rename the plugin (the old name's: plugin_pack.py --id prints it) */
     char name[LP_NAME_LEN];
     const char *page;                 /* the second page's name; 0: no second page */
     lp_knob_t knob[4], xknob[4];
@@ -97,10 +114,15 @@ typedef struct lp_desc {
     /* a voice's state, in bytes (up to LP_STATE_MAX); 0: LP_STATE_BYTES. Its voices play from slots of that size (the
      * firmware gives each plugin its own when there is RAM for them, else it shares another engine's) */
     uint16_t state;
+    const char *page3;                /* a third page (after the second), its name; 0: none */
+    lp_knob_t yknob[4];               /* its knobs */
+    lp_knob_t opt[4];                 /* options in the SEL list of the sound's pages, under "more knobs": a switch
+                                       * (LP_SWITCH) or an amount; no name, none */
 } lp_desc_t;
 #if UINTPTR_MAX == 0xFFFFFFFFu
 #include <stddef.h>
-_Static_assert(offsetof(lp_desc_t, state) == 104, "lp_desc_t.state where tools/plugin_pack.py reads it");
+_Static_assert(offsetof(lp_desc_t, engine) == 4, "lp_desc_t.engine where app/plugins.c reads it");
+_Static_assert(offsetof(lp_desc_t, state) == 108, "lp_desc_t.state where tools/plugin_pack.py reads it");
 #endif
 
 LP_INLINE uint32_t lp_rand(uint32_t *s)

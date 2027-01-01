@@ -139,6 +139,16 @@ int synth_has_engine(int e);          /* 0: engine e's plugin is not installed (
 int synth_engine_slots(int e, int *shared);
 void synth_plugin_set(int e, const lp_desc_t *d);
 const lp_desc_t *synth_plugin(int e);
+void synth_plugin_id_set(int e, uint32_t id);   /* the id of the plugin at engine e (plugins.c plug_boot; 0: unknown) */
+uint32_t synth_plugin_id(int e);
+/* the engine a sound saved with engine e and plugin id (tp_lpid) plays on here: the place of the plugin with that
+ * id; not installed: e if no plugin is there, else a place with none (its values kept, silent), else e (silent: not
+ * its plugin); no id (before ids) or not an added plugin's: e */
+int synth_plugin_bound(int e, uint32_t id);
+/* a track's sound (par[NTP]) onto the plugins here: its engine as synth_plugin_bound says; one with no id takes its
+ * engine's plugin's (as before ids) */
+void synth_plugin_bind(uint8_t *par);
+int synth_plugin_mine(const uint8_t *par);   /* 0: a sound of another plugin than its engine's (it stays silent) */
 const char *synth_plugin_name(int e, int k);
 int synth_plugin_presets_set(int e, const uint8_t *ps, uint32_t len);   /* an added plugin's presets (loomplug.h: its
                                        * header's presets; 0 none): 1 taken, 0 refused (not as the format says) */
@@ -317,6 +327,25 @@ static inline int tp_is_dfe(int p) { return p >= TP_DFE0 && p < TP_DFE0 + 11 * D
 void dfe_defaults(uint8_t *par);                     /* par's: none of their own, as the amp envelopes */
 static inline int tp_is_dkey(int p) { return p >= TP_DRUM0 && p < TP_DRUMX0; }   /* a key's DP_* */
 static inline int tp_is_dknob2(int p) { return p >= TP_DRUMX0 && p < TP_O2FINE; }   /* a key's knob 5..8 */
+/* an added plugin's id in a track's sound (loomplug.h LP_ID_BITS): in the bytes of knit's own that no plugin has
+ * (osc 2's fine, wave and shape, its analog), 7 bits each, so projects, presets and copies keep it with the sound.
+ * LP_ID_NONE (knit's defaults) or 0: no id (before ids) */
+static inline int tp_is_lpid(int p) { return p == TP_O2FINE || p == TP_O2WAVE || p == TP_O2SHAPE || p == TP_KANALOG; }
+static inline uint32_t lpid_of(uint32_t a, uint32_t b, uint32_t c, uint32_t d)
+{
+    return (a & 127u) | (b & 127u) << 7 | (c & 127u) << 14 | (d & 127u) << 21;
+}
+static inline uint32_t tp_lpid(const uint8_t *par)
+{
+    return lpid_of(par[TP_O2FINE], par[TP_O2WAVE], par[TP_O2SHAPE], par[TP_KANALOG]);
+}
+static inline void tp_lpid_set(uint8_t *par, uint32_t id)
+{
+    par[TP_O2FINE] = (uint8_t)(id & 127u);
+    par[TP_O2WAVE] = (uint8_t)(id >> 7 & 127u);
+    par[TP_O2SHAPE] = (uint8_t)(id >> 14 & 127u);
+    par[TP_KANALOG] = (uint8_t)(id >> 21 & 127u);
+}
 static inline int tp_dkey(int p)                     /* the kit's key (0..10) a parameter is of, -1 none */
 {
     return tp_is_dkey(p) ? (p - TP_DRUM0) / DP_N : tp_is_dknob2(p) ? (p - TP_DRUMX0) / DPX_N

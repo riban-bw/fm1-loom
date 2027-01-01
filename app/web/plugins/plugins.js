@@ -4,8 +4,8 @@
 // (tools/plugins_page.py)
 import { crc32, pack7 } from "../samples/loom_samples.js";
 
-export const PL_INFO = 48, PL_ERASE = 49, PL_WRITE = 50, PL_END = 51;
-export const PL_XINFO = 52, PL_XERASE = 53, PL_XWRITE = 54, PL_XMAP = 56, PL_XREMOVE = 57;
+export const ENGINES = 4;   // (app/dsp/loomplug.h LP_ENGINES: the added plugins at most)
+export const PL_XINFO = 52, PL_XERASE = 53, PL_XWRITE = 54, PL_XMAP = 56, PL_XREMOVE = 57;   // (48..51 until 2027-01)
 export const PL_RC = { 1: "a size or offset", 2: "erasing", 3: "writing", 4: "another plugin is there",
   6: "the written data is wrong", 7: "the flash there is not erased" };
 const SECTOR = 0x1000, NEED_ERASE = 7;
@@ -46,11 +46,14 @@ export async function readPack(bytes) {
 
 const num = (a) => a.reduce((s, x, i) => s + x * 128 ** i, 0);
 
+// the build's plugins (from areaInfo) -> { count, build, running, stored (there), kept (whole there but removed) }
+// (masks by plugin index)
 export async function pluginInfo(link) {
-  const r = await link.retry(PL_INFO, [], 3000).catch(() => []);
-  if (r.length < 12) throw new Error("This firmware has no engine plugins, or an older kind. Install this LOOM-8 build's firmware.");
-  return { count: r[0], build: num(r.slice(1, 6)), running: num(r.slice(6, 8)), stored: num(r.slice(8, 10)),
-    kept: num(r.slice(10, 12)) };
+  const a = await areaInfo(link);
+  if (!a) throw new Error("This firmware has no engine plugins, or an older kind. Install this LOOM-8 build's firmware.");
+  const fw = a.plugs.filter((p) => p.kind === 1), mask = (f) => fw.reduce((m, p) => (f(p) ? m | (1 << p.id) : m), 0);
+  return { count: fw.length, build: a.build, running: mask((p) => p.running), stored: mask((p) => p.live),
+    kept: mask((p) => p.whole && !p.live) };
 }
 
 async function ask(link, cmd, args, ms, what) {
@@ -60,24 +63,27 @@ async function ask(link, cmd, args, ms, what) {
   return r;
 }
 
-// the plugins' area (app/plugins.c PL_XINFO, PL_XMAP) -> { abi, align, units, lo (its flash offset), end (where the
-// firmware's plugins end: an update writes up to there), plugs: [{ kind (1 the build's, 2 added), id (its index or
-// engine), at (area offset), size, live, running, whole, crc, name }], erased: [a unit's bytes all erased] };
-// null: a firmware without that
+// the plugins' area (app/plugins.c PL_XINFO, PL_XMAP) -> { abi, align, units, lo (its flash offset), build (the build's
+// plugin id), end (where the firmware's plugins end: an update writes up to there), plugs: [{ kind (1 the build's, 2
+// added), id (its index, or the engine it runs as: 0 none yet), at (area offset), size, live, running, whole; added:
+// pid (its plugin id), name }], erased: [a unit's bytes all
+// erased] }; null: a firmware without that
 export async function areaInfo(link) {
   const r = await link.retry(PL_XINFO, [], 3000).catch(() => []);
-  if (r.length < 7) return null;
+  if (r.length < 12) return null;
   const align = r[1] * 16, plugs = [];
-  let a = 7;
-  for (let i = 0; i < r[6]; i++) {
-    if (r.length < a + 13) return null;
+  let a = 12;
+  for (let i = 0; i < r[11]; i++) {
+    if (r.length < a + 8) return null;
     const p = { kind: r[a], id: r[a + 1], at: num(r.slice(a + 2, a + 4)) * align, size: num(r.slice(a + 4, a + 7)),
-      live: !!(r[a + 7] & 1), running: !!(r[a + 7] & 2), whole: !!(r[a + 7] & 4), crc: num(r.slice(a + 8, a + 13)), name: null };
-    a += 13;
+      live: !!(r[a + 7] & 1), running: !!(r[a + 7] & 2), whole: !!(r[a + 7] & 4), name: null };
+    a += 8;
     if (p.kind === 2) {
-      const n = r.slice(a, a + 11);
+      if (r.length < a + 15) return null;
+      p.pid = num(r.slice(a, a + 4));
+      const n = r.slice(a + 4, a + 15);
       p.name = String.fromCharCode(...n.slice(0, n.indexOf(0) < 0 ? 11 : n.indexOf(0)));
-      a += 11;
+      a += 15;
     }
     plugs.push(p);
   }
@@ -87,7 +93,8 @@ export async function areaInfo(link) {
   erased.length = units;
   if (units !== num(r.slice(2, 4))) return null;
   const end = Math.max(0, ...plugs.filter((p) => p.kind === 1).map((p) => p.at + p.size));
-  return { abi: r[0], align, units, lo: num(r.slice(4, 6)) * SECTOR, end: Math.ceil(end / align) * align, plugs, erased };
+  return { abi: r[0], align, units, lo: num(r.slice(4, 6)) * SECTOR, build: num(r.slice(6, 11)),
+    end: Math.ceil(end / align) * align, plugs, erased };
 }
 
 // image in pages of 256, its header's last (whole there only once all of it is): 0, or NEED_ERASE
@@ -118,19 +125,32 @@ async function erase(link, sectors, what) {
   }
 }
 
-const fwWrite = (link, p, progress = () => {}) => write(link, p.image,
-  (off, data) => [PL_WRITE, [p.k, off & 0x7F, (off >> 7) & 0x7F, (off >> 14) & 0x7F, ...data]], p.name, progress);
+const units = (at) => [(at / 64) & 0x7F, (at / 64) >> 7];
+const fwOf = (a, k) => a.plugs.find((q) => q.kind === 1 && q.id === k);
+
+// the build's plugin p's image into its slot at area offset at: 0, or NEED_ERASE
+const fwWrite = (link, at, p, progress = () => {}) => write(link, p.image, (off, data) => [PL_XWRITE,
+  [(at + off) & 0x7F, ((at + off) >> 7) & 0x7F, ((at + off) >> 14) & 0x7F, ...data]], p.name, progress);
+
+// after its writes: the build's plugin k whole there, taken back if its state said removed (its old bytes written
+// again) -> it is there
+async function fwTake(link, k, name) {
+  let me = fwOf(await areaInfo(link), k);
+  if (me.whole && !me.live) {
+    await ask(link, PL_XREMOVE, units(me.at), 10000, `${name}: taking it back`);
+    me = fwOf(await areaInfo(link), k);
+  }
+  return me.whole && me.live;
+}
 
 // the build's plugin p: over its own bytes if they are still there (written again, then taken back: no erase), else
 // its sectors erased first, with the build's plugins beside it in them written again (all: the pack's plugins).
 // -> the names of those written again
 export async function installPlugin(link, p, progress = () => {}, all = []) {
-  if (!(await fwWrite(link, p, progress))) {
-    const r = await link.retry(PL_END, [p.k], 10000);
-    if (r[r.length - 1] === 0) return [];
-  }
-  const a = await areaInfo(link);
-  const me = a.plugs.find((q) => q.kind === 1 && q.id === p.k);
+  let a = await areaInfo(link);
+  const me = fwOf(a, p.k);
+  if (!(await fwWrite(link, me.at, p, progress)) && (await fwTake(link, p.k, p.name))) return [];
+  a = await areaInfo(link);
   const secs = new Set(sectorsOf(me.at, me.at + p.image.length));
   const near = a.plugs.filter((q) => q.live && !(q.kind === 1 && q.id === p.k) &&
     sectorsOf(q.at, q.at + q.size).some((x) => secs.has(x)));
@@ -139,24 +159,28 @@ export async function installPlugin(link, p, progress = () => {}, all = []) {
     if (q.kind === 2) throw new Error(`${q.name} is in ${p.name}'s space: remove ${q.name}, install ${p.name}, then ${q.name} again.`);
     const o = all.find((x) => x.k === q.id);
     if (!o) throw new Error(`${p.name} needs its flash erased, and plugin ${q.id} shares it.`);
-    others.push(o);
+    others.push({ o, at: q.at });
   }
-  for (const o of others) await ask(link, PL_ERASE, [o.k], 10000, `${p.name}: making room`);
+  for (const { o, at } of others) await ask(link, PL_XREMOVE, units(at), 10000, `${p.name}: making room for ${o.name}`);
   await erase(link, [...secs], p.name);
-  if (await fwWrite(link, p, progress)) throw new Error(`${p.name}: not erased after an erase.`);
-  await ask(link, PL_END, [p.k], 10000, `${p.name}: checking`);
-  for (const o of others) {
-    if (await fwWrite(link, o)) throw new Error(`${o.name}: not erased after an erase.`);
-    await ask(link, PL_END, [o.k], 10000, `${o.name}: checking`);
+  if (await fwWrite(link, me.at, p, progress)) throw new Error(`${p.name}: not erased after an erase.`);
+  if (!(await fwTake(link, p.k, p.name))) throw new Error(`${p.name}: checking failed: the written data is wrong.`);
+  for (const { o, at } of others) {
+    if (await fwWrite(link, at, o)) throw new Error(`${o.name}: not erased after an erase.`);
+    if (!(await fwTake(link, o.k, o.name))) throw new Error(`${o.name}: checking failed: the written data is wrong.`);
   }
-  return others.map((o) => o.name);
+  return others.map(({ o }) => o.name);
 }
 
-export const removePlugin = (link, p) => ask(link, PL_ERASE, [p.k], 10000, `${p.name}: removing`);
+export async function removePlugin(link, p) {
+  const me = fwOf(await areaInfo(link), p.k);
+  if (me && me.live) await ask(link, PL_XREMOVE, units(me.at), 10000, `${p.name}: removing`);
+}
 
 // ---- plugins built on their own (.lplug, PLUGINS.md): they need no pack, only the same plugin interface
 
-// a .lplug file -> { abi, engine, name, size, base (the flash offset its image is linked for), image, relocs (the
+// a .lplug file -> { abi, engine (the one it would like, 0 any), id, name, size, base (the flash offset its image is
+// linked for), image, relocs (the
 // offsets of the words in it that hold an address of its own), presets (how many it brings) }
 export async function readPlug(bytes) {
   const files = await unzip(bytes);
@@ -166,8 +190,10 @@ export async function readPlug(bytes) {
   if (f.lplug !== "2" || !image || !rel || image.length !== Number(f.size) || rel.length % 4) {
     throw new Error(f.lplug === "1" ? "an older kind of plugin file: build it again" : "not a plugin file (.lplug)");
   }
+  if (f.id === undefined) throw new Error("a plugin file from before plugin ids: build it again");
   const rv = new DataView(rel.buffer, rel.byteOffset, rel.byteLength);
-  return { abi: Number(f.abi), engine: Number(f.engine), name: f.name, size: image.length, base: Number(f.base), image,
+  return { abi: Number(f.abi), engine: Number(f.engine), id: Number(f.id), name: f.name, size: image.length,
+    base: Number(f.base), image,
     relocs: Array.from({ length: rel.length / 4 }, (_, i) => rv.getUint32(4 * i, true)), presets: Number(f.presets || 0) };
 }
 
@@ -224,13 +250,15 @@ export function freeKB(a) {
   return Math.floor(a.erased.filter((e, u) => e || !taken.has(Math.floor(u / spu))).length * a.align / 1024);
 }
 
-// the added plugins that are there -> { abi, free (KB), plugs: [{ engine, name, at, size, running }] }; null: the
+// the added plugins that are there -> { abi, free (KB), plugs: [{ engine (0: none till a restart), id, name, at, size,
+// running }] }; null: the
 // firmware takes no added plugins
 export async function addedInfo(link) {
   const a = await areaInfo(link);
   if (!a) return null;
   return { abi: a.abi, free: freeKB(a), area: a, plugs: a.plugs.filter((p) => p.kind === 2)
-    .map((p) => ({ engine: p.id, name: p.name, at: p.at, size: p.size, running: p.running, u: p.at / a.align })) };
+    .map((p) => ({ engine: p.id, id: p.pid, name: p.name, at: p.at, size: p.size, running: p.running,
+      u: p.at / a.align })) };
 }
 
 export const removeAdded = (link, p) => ask(link, PL_XREMOVE, [p.u & 0x7F, p.u >> 7], 10000, `${p.name}: removing`);
@@ -240,9 +268,11 @@ export async function addPlugin(link, plug, progress = () => {}) {
   let a = await areaInfo(link);
   if (!a) throw new Error("This firmware takes no added plugins. Install a LOOM-8 build that does.");
   if (a.abi !== plug.abi) throw new Error(`${plug.name} was built for plugin interface ${plug.abi}, the firmware has ${a.abi}: build it again.`);
-  const old = a.plugs.filter((p) => p.kind === 2 && p.id === plug.engine);
-  const other = old.find((p) => p.name !== plug.name);
-  if (other) throw new Error(`Engine number ${plug.engine} is taken by ${other.name}: remove that first.`);
+  const old = a.plugs.filter((p) => p.kind === 2 && p.pid === plug.id);   // (an older one: replaced)
+  const others = a.plugs.filter((p) => p.kind === 2 && p.pid !== plug.id).map((p) => p.name);
+  if (others.length >= ENGINES) {
+    throw new Error(`${ENGINES} added plugins at most, and ${others.join(", ")} are installed: remove one first.`);
+  }
   for (const p of old) await removeAdded(link, { name: p.name, u: p.at / a.align });
   if (old.length) a = await areaInfo(link);
   const got = placePlug(plug, a);
@@ -255,7 +285,7 @@ export async function addPlugin(link, plug, progress = () => {}) {
   if (await write(link, image, (off, data) => [PL_XWRITE, [(at + off) & 0x7F, ((at + off) >> 7) & 0x7F,
     ((at + off) >> 14) & 0x7F, ...data]], plug.name, progress)) throw new Error(`${plug.name}: not erased where it goes.`);
   const now = await areaInfo(link);   // (listed once it is whole and its CRC right)
-  if (!now || !now.plugs.some((p) => p.kind === 2 && p.at === at && p.id === plug.engine))
+  if (!now || !now.plugs.some((p) => p.kind === 2 && p.at === at && p.pid === plug.id))
     throw new Error(`${plug.name}: checking: it is not whole where it was written.`);
   return at;
 }
