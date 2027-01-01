@@ -3915,8 +3915,14 @@ static void voice_start(synth_t *s, voice_t *v, int note, int vel, int glide_ms,
         v->o[2] = 1.0f;
     if (v->engine == EG_LACE)                    /* lace: struck again (its modes ring on: a mallet on a ringing bar) */
         v->o[0] = 0.0f;
-    if (v->engine >= LP_ID_FIRST)                /* an added plugin: struck */
-        v->o[0] = 1.0f;
+    if (v->engine >= LP_ID_FIRST) {              /* an added plugin: struck; 2 with no other key of the track held */
+        int alone = 1;
+        for (int i = 0; i < NVOICE; i++) {
+            const voice_t *o = &s->v[i];
+            alone &= o == v || o->trk != v->trk || !o->held || !v_sounding(o);
+        }
+        v->o[0] = alone ? 2.0f : 1.0f;
+    }
     if (!synth_has_engine(v->engine))
         ;                                        /* no code to strike with */
     else if (v->engine == EG_CANE)               /* the Braids engines: a strike (Braids' trigger) */

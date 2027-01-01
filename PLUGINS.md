@@ -3,7 +3,8 @@
 An engine plugin is one `.lplug` file holding a sound engine: its name, knobs, screen picture and code. An effect
 plugin is the same for an audio effect (see Effect plugins below). Either is built on its own, without rebuilding the
 firmware, and runs on any LOOM-8 firmware with the same plugin interface (`LP_ABI`, now 1). `plugins/grand` (a modal
-piano) is a full example; `plugins/template` is the one to copy. `plugins/verb` is an effect.
+piano) is a full example; `plugins/template` is the one to copy. `plugins/verb` is an effect; `plugins/echo`, `comp`,
+`dist`, `eq`, `flanger` and `filter` are more, and `trio`, `duo`, `tines`, `reeds` and `clav` more engines.
 
 This is for added plugins. The engines and effects listed in `app/plugins.list` are also installable, but they are
 linked with the firmware and only run on the build they came from (BUILDING.md, Engine plugins).
@@ -61,8 +62,9 @@ after LFOs and locks; `xknob`, `yknob` and `opt` 0 to 127, a switch 0 or 1), and
 
 - `state`: the voice's own bytes (272, or what `.state` asks for), zeroed when the voice takes your engine up. Keep
   phases, filters and delay lines here.
-- `scratch`: 16 floats, zeroed likewise. `scratch[0]` is set to 1 at every note on, so a struck engine can strike
-  again and then set it back to 0.
+- `scratch`: 16 floats, zeroed likewise. `scratch[0]` is set at every note on, so a struck engine can strike
+  again and then set it back to 0: to 2 when no other key of the track is held (the first note of a chord or a
+  phrase, for something single-triggered such as tonewheel's percussion), else to 1.
 - `rng`: for `lp_rand(v->rng)`, noise.
 
 ### How many voices
@@ -81,8 +83,10 @@ The track's own limit (6 voices) and the CPU limit still apply.
 ### picture
 
 `void picture(const lp_gfx_t *g, const lp_picture_t *p)` draws with `g->line`, `g->dot`, `g->rect` and `g->curve`, in
-two colours (`LP_NOW`, `LP_DIM`), on an area 240 wide and `p->height` high. `p` has the knobs (all three pages' and
-the options), the level and a frame count for movement. The engine page and the third page show it.
+two colours (`LP_NOW`, `LP_DIM`), on an area 240 wide and `p->height` high under the engine's name, (0, 0) at its top
+left. Keep clear of its top right corner, where the track's name goes. `p` has the knobs (all three pages' and the
+options), the level, a frame count for movement, and `page`, the page shown (0 the engine page, 1 the second, 2 the
+third): light what that page's knobs move, as tonewheel and pipes do. All three pages show it.
 
 ### How many knobs
 
@@ -136,7 +140,7 @@ An effect plugin defines one `lp_fx_desc_t` called `LP_SYMBOL` instead (`plugin_
 | `abi`, `kind` | `LP_ABI` and `LP_FX` |
 | `id`, `name` | As an engine's (the name up to 11 characters, shown in the effect list) |
 | `knob[3]` | The slot's three knobs: name, default and how it is shown. The fourth is the slot's mix |
-| `group` | Where it is listed: `LP_DIRT`, `LP_TONE`, `LP_MOTION`, `LP_TIME` or `LP_SPACE` |
+| `group` | Where it is listed: `LP_DIRT` (distortion), `LP_COLOR` (tone: filters, EQ, dynamics), `LP_MOVEMENT` (modulation) or `LP_SPACE` (delays, reverbs) |
 | `mix` | The mix it starts with on a track's slot, 0 to 127 (on a send it is always all wet) |
 | `tail` | 1 if it keeps sounding after its input stops (a reverb, a delay) |
 | `mem` | Bytes of memory it needs, up to 64 KB (`LP_FX_MEM_MAX`); it comes from the effects' pool, in 2 KB blocks |
@@ -177,7 +181,8 @@ All plugins live in one area of 140 KB between the firmware and the sample bank;
 The firmware's own plugins are packed at its start (110.8 KB with all of them, the effects' 32 KB included). Added plugins go anywhere else, on 64-byte
 boundaries, sharing flash sectors with each other and with the firmware's: so a plugin takes its own size, not whole
 4 KB sectors. With everything installed there are about 29 KB for added plugins (grand is 8.4 KB with its presets;
-tonewheel, pipes and vz 3 to 4 KB each: all four take about 20 KB).
+tonewheel, pipes, vz, trio, duo, tines, reeds and clav 3 to 4 KB each; the effects 0.7 to 1.6 KB). At most four added
+engines and four added effects are installed at once.
 
 Uninstalling clears a bit in the plugin's header instead of erasing it. The engine stops at once, and a firmware
 plugin comes back with no erase while its bytes are still there. Its space is reused when another plugin needs it:

@@ -127,49 +127,57 @@ static int pp_run(const lp_voice_t *v, float *l, float *r, int n)
     return 1;
 }
 
-/* the stops' pipes, each as long as its stop's foot (the bourdon 16' tallest, the mixture's three short ranks) and
- * drawn dim; each filled bright from its foot as far as its stop is drawn, so the picture follows the knob all the
- * way. A stopped pipe (flute, bourdon) has its cap, the trumpet its flared bell. While it plays the fill moves with the
- * sound */
-LP_INLINE void pp_pipe(const lp_gfx_t *g, int x, int w, int top, int base, float amt, int kind)
+/* the stops' pipes in the knobs' order (the engine page's principal, flute, octave and mixture, then the Stops
+ * page's bourdon 16' and trumpet), each as long as its stop's foot (the bourdon tallest, the mixture's three short
+ * ranks), an outline filled from its foot as far as its stop is drawn, so the picture follows the knob all the way.
+ * The page's stops bright, the other page's dim. A stopped pipe (flute, bourdon) has its cap, the trumpet its flared
+ * bell. While it plays the fill moves with the sound */
+LP_INLINE void pp_frame(const lp_gfx_t *g, int x, int y, int w, int h, int c)
+{
+    g->rect(x, y, w, 2, 0, c);
+    g->rect(x, y + h - 2, w, 2, 0, c);
+    g->rect(x, y, 2, h, 0, c);
+    g->rect(x + w - 2, y, 2, h, 0, c);
+}
+LP_INLINE void pp_pipe(const lp_gfx_t *g, int x, int w, int top, int base, float amt, int kind, int c)
 {
     const int h = base - top, f = (int)((float)h * amt + 0.5f);
     if (kind == 2) {                       /* the trumpet: its resonator widening up to its bell, three pieces */
         for (int k = 0; k < 3; k++) {
             const int y = top + k * h / 3, hh = h / 3 + 1, ww = w - 2 * k - 2 * (k == 2), xx = x + (w - ww) / 2;
             const int fill = f - (base - (y + hh));
-            g->rect(xx, y, ww, hh, 1, LP_DIM);
+            pp_frame(g, xx, y, ww, hh, c);
             if (fill > 0)
-                g->rect(xx, y + hh - (fill < hh ? fill : hh), ww, fill < hh ? fill : hh, 1, LP_NOW);
+                g->rect(xx, y + hh - (fill < hh ? fill : hh), ww, fill < hh ? fill : hh, 0, c);
         }
         return;
     }
-    g->rect(x, top, w, h, 2, LP_DIM);
+    pp_frame(g, x, top, w, h, c);
     if (f > 0)
-        g->rect(x, base - f, w, f, 2, LP_NOW);
+        g->rect(x, base - f, w, f, 0, c);
     if (kind == 1)                         /* a stopped pipe's cap */
-        g->rect(x - 2, top - 3, w + 4, 3, 1, amt > 0.0f ? LP_NOW : LP_DIM);
-    if (f > h / 5)                         /* its mouth, across the fill */
+        g->rect(x - 2, top - 3, w + 4, 3, 1, c);
+    if (f > h / 5 && c == LP_NOW)          /* its mouth, across the fill */
         g->rect(x + 2, base - h / 5, w - 4, 2, 1, LP_DIM);
 }
 static void pp_picture(const lp_gfx_t *g, const lp_picture_t *p)
 {
-    /* bourdon 16', principal 8', flute 8', trumpet 8', octave 4', then the mixture */
-    static const uint8_t LEN[5] = {16, 8, 8, 8, 4}, WIDE[5] = {18, 14, 16, 16, 11}, KIND[5] = {1, 0, 1, 2, 0};
-    const uint8_t amt[6] = {p->xknob[0], p->knob[0], p->knob[1], p->xknob[1], p->knob[2], p->knob[3]};
-    const int base = p->height - 10, tall = base - 18;
+    /* principal 8', flute 8', octave 4', the mixture (its own), bourdon 16', trumpet 8' */
+    static const uint8_t LEN[6] = {8, 8, 4, 0, 16, 8}, WIDE[6] = {14, 16, 11, 27, 18, 16}, KIND[6] = {0, 1, 0, 0, 1, 2};
+    const uint8_t amt[6] = {p->knob[0], p->knob[1], p->knob[2], p->knob[3], p->xknob[0], p->xknob[1]};
+    const int base = p->height - 10, tall = base - 18, gap = 14, split = 26;
     const float sway = 0.04f * p->level * fm_sin_turns((float)p->frame * 0.11f);
-    int x = 22;
+    int x = (240 - (14 + 16 + 11 + 27 + 18 + 16) - 4 * gap - split) / 2;
     for (int s = 0; s < 6; s++) {
         const float a = (float)amt[s] * (1.0f / 127.0f), shown = a > 0.0f ? fm_clampf(a + a * sway, 0.0f, 1.0f) : 0.0f;
-        const int w = s < 5 ? WIDE[s] : 6;
-        if (s < 5) {
-            pp_pipe(g, x, w, base - tall * LEN[s] / 16, base, shown, KIND[s]);
+        const int c = (s < 4 ? p->page == 0 : p->page == 1) ? LP_NOW : LP_DIM;
+        if (s != 3) {
+            pp_pipe(g, x, WIDE[s], base - tall * LEN[s] / 16, base, shown, KIND[s], c);
         } else {                           /* the mixture: three ranks, each shorter */
             for (int r = 0; r < 3; r++)
-                pp_pipe(g, x + r * 9, w, base - tall * (3 - r) / 14, base, shown, 0);
+                pp_pipe(g, x + r * 10, 7, base - tall * (3 - r) / 14, base, shown, 0, c);
         }
-        x += (s < 5 ? w : 27) + 16;
+        x += WIDE[s] + (s == 3 ? split : gap);
     }
 }
 

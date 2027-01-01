@@ -7559,10 +7559,15 @@ static void kit_silent_veil(void)
     ui_t(bx + bw / 2, by + (LARGE ? 8 : 6), T(SILENT), FSPEC(FT_B, AL_C, CK_REC));
     ui_tb(bx + bw / 2, by + (LARGE ? 36 : 26), S_ONLY_3_KITS_PLAY, FSPEC(FT_S, AL_C, CK_TEXT));
 }
+/* a plugin's drawing: its (0, 0) under the engine's name, where the engines' own pictures start (pic_organ) */
+#define LP_PIC_Y 24
 static uint16_t lp_color(int c) { return c == LP_NOW ? K_NOW : K_DIM; }
-static void lp_line(float x0, float y0, float x1, float y1, int c, float w) { cv_linef(x0, y0, x1, y1, lp_color(c), w); }
-static void lp_dot(float x, float y, float r, int c) { cv_dotf(x, y, r, lp_color(c)); }
-static void lp_rect(int x, int y, int w, int h, int r, int c) { ui_r(x, y, w, HRC(h, r, c == LP_NOW ? CK_NOW : CK_DIM)); }
+static void lp_line(float x0, float y0, float x1, float y1, int c, float w)
+{
+    cv_linef(x0, y0 + LP_PIC_Y, x1, y1 + LP_PIC_Y, lp_color(c), w);
+}
+static void lp_dot(float x, float y, float r, int c) { cv_dotf(x, y + LP_PIC_Y, r, lp_color(c)); }
+static void lp_rect(int x, int y, int w, int h, int r, int c) { ui_r(x, y + LP_PIC_Y, w, HRC(h, r, c == LP_NOW ? CK_NOW : CK_DIM)); }
 static void lp_curve(float x, float y, int c, int start)
 {
 #ifdef PLAT_HOST
@@ -7572,7 +7577,7 @@ static void lp_curve(float x, float y, int c, int start)
 #endif
     if (start)
         pen = (pen_t){0};
-    pen_to(&pen, x, y, lp_color(c));
+    pen_to(&pen, x, y + LP_PIC_Y, lp_color(c));
 }
 static void pic_plugin(const uint8_t *p, int eg)
 {
@@ -7590,6 +7595,7 @@ static void pic_plugin(const uint8_t *p, int eg)
     q.level = pic_lvl;
     q.frame = (uint32_t)pic_f;
     q.height = PIC_H;
+    q.page = (uint8_t)(ui.page == P_SUB ? 1 : ui.page == P_KMOD ? 2 : 0);
     d->picture(&GFX, &q);
 }
 static void draw_engine(int trk)
@@ -7661,9 +7667,9 @@ static void draw_engine(int trk)
         h = hash_u(hash_u(h, (uint32_t)p[TP_X1] | (uint32_t)p[TP_X2] << 8 | (uint32_t)p[TP_O2FINE] << 16 |
                                  (uint32_t)p[TP_O2WAVE] << 24), (uint32_t)p[TP_O2SHAPE] | (uint32_t)(ui.page == P_OSC2) << 8);
         break;
-    default:
+    default:                                         /* (an added plugin: its pages' knobs, its options, which page) */
         if (eg >= LP_ID_FIRST)
-            h = hash_bytes(h, p + TP_X1, 4);
+            h = hash_u(hash_bytes(hash_bytes(hash_bytes(h, p + TP_X1, 4), p + TP_KSYNC, 4), p + TP_ROPS, 4), ui.page);
         break;
     }
     h = hash_s(h, proj.trk[trk].name);

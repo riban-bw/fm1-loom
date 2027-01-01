@@ -20,6 +20,25 @@
 #undef LP_SYMBOL
 #define LP_SYMBOL verb_plugin                   /* an added effect (plugins/verb), built into the test */
 #include "../../plugins/verb/verb.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL echo_plugin
+#include "../../plugins/echo/echo.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL comp_plugin
+#include "../../plugins/comp/comp.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL dist_plugin
+#include "../../plugins/dist/dist.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL eq_plugin
+#include "../../plugins/eq/eq.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL flanger_plugin
+#include "../../plugins/flanger/flanger.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL filter_plugin
+#include "../../plugins/filter/filter.c"
+#undef LP_SYMBOL
 volatile uint32_t synth_plugins = 0xFFFFFFFFu;   /* (every plugin there: synth.c's, not linked here; dsp/plug.h) */
 
 #define SR 44100
@@ -392,6 +411,56 @@ static void fx_plugin_test(void)
           e[2] == 0.0 && !awake);
 }
 
+/* every added effect of plugins/ through the firmware's path (fx.c), on a send (the effect alone) at its defaults, as
+ * half a second of noise and then silence: finite, a return, no louder than a little over full scale, and its tail
+ * over (the last sample over -80 dB) within 20 s of the silence */
+static void fx_plugins_all_test(void)
+{
+    static const lp_fx_desc_t *const ALL[] = {&verb_plugin, &echo_plugin, &comp_plugin, &dist_plugin, &eq_plugin,
+                                              &flanger_plugin, &filter_plugin};
+    static float in[BLK], ol[BLK], orr[BLK], z[1];
+    int ok = 1;
+    for (unsigned p = 0; p < sizeof ALL / sizeof ALL[0]; p++) {
+        const lp_fx_desc_t *d = ALL[p];
+        const uint32_t ID = 0x100000u + p;
+        uint8_t k[3], x[4];
+        double e = 0.0;
+        float peak = 0.0f;
+        int finite = 1, last = 0;
+        for (int j = 0; j < 3; j++)
+            k[j] = (uint8_t)d->knob[j].def;
+        for (int j = 0; j < 4; j++)
+            x[j] = (uint8_t)(ID >> (7 * j) & 127u);
+        efx_lp_set(0, d, ID);
+        fx_init(fx);
+        fx_tempo(fx, 120.0f);
+        fx_set(fx, EF_PLUG0, k, x);
+        fx_memory(fx, efx_pool[0], fx_need(fx));
+        fx_process(fx, z, z, z, 0);
+        while (fx_memory(fx, efx_pool[0], fx_need(fx)))
+            fx_process(fx, z, z, z, 0);
+        for (int b = 0; b < 21 * SR / BLK; b++) {
+            for (int i = 0; i < BLK; i++)
+                in[i] = b * BLK + i < SR / 2 ? 0.3f * noise() : 0.0f;
+            memset(ol, 0, sizeof ol);
+            memset(orr, 0, sizeof orr);
+            fx_process(fx, in, ol, orr, BLK);
+            for (int i = 0; i < BLK; i++) {
+                finite &= ol[i] == ol[i] && orr[i] == orr[i];
+                e += (double)ol[i] * (double)ol[i] + (double)orr[i] * (double)orr[i];
+                peak = fm_maxf(peak, fm_maxf(fm_fabsf(ol[i]), fm_fabsf(orr[i])));
+                if (fm_fabsf(ol[i]) + fm_fabsf(orr[i]) > 1e-4f)
+                    last = b * BLK + i;
+            }
+        }
+        printf("  %-8s on a send: %5.1f dB, peak %.2f, its tail %.2f s\n", d->name,
+               (double)(3.0103f * fm_log2f((float)e + 1e-30f)), (double)peak, (double)(last - SR / 2) / SR);
+        ok &= finite && e > 1.0 && peak < 2.0f && last < 20 * SR;
+    }
+    efx_lp_set(0, 0, 0);
+    check("every added effect of plugins/ on a send: a return, finite, bounded, its tail over", ok);
+}
+
 /* the gate (EF_GATE): each open step starts on its place in the song, at any rate and swing, whatever pieces the render
  * comes in; the sound the same cut in pieces or whole; its mix its depth; vary takes steps away and never adds one */
 static void gate_test(void)
@@ -522,6 +591,7 @@ int main(void)
 
     gate_test();
     fx_plugin_test();
+    fx_plugins_all_test();
     jet_test();
 
     printf("-- every effect at its defaults on an impulse and a noise burst (peak, RMS of the 3 s, the second\n"

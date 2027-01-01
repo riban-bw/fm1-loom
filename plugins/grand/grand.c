@@ -199,7 +199,7 @@ static int gp_run(const lp_voice_t *v, float *xl, float *xr, int m)
 /* grand: three strings (separated to indicate detune) between bridges with a felt hammer under them */
 static void gp_picture(const lp_gfx_t *g, const lp_picture_t *p)
 {
-    const float lv = p->level, x0 = 30.0f, len = 180.0f, cy = 24.0f + (float)p->height * 0.38f;
+    const float lv = p->level, x0 = 30.0f, len = 180.0f, cy = (float)p->height * 0.38f;
     const float sh = lv * fm_sin_turns((float)p->frame * 0.37f), det = (float)p->xknob[0] / 127.0f;
     const float hr = 6.0f + 6.0f * (1.0f - (float)p->knob[2] / 127.0f), hx = x0 + len * 0.14f;
     const float hy = cy + 14.0f + hr + (1.0f - lv) * 16.0f;

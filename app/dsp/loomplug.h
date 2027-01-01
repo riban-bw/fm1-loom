@@ -62,12 +62,14 @@ typedef struct {
     float yknob[4];                   /* the third page's, 0..127 */
     float opt[4];                     /* the SEL list's options, 0..127 (a switch: 0 or 1) */
     float *state;                     /* lp_desc_t.state bytes, zeroed when a voice takes the engine up */
-    float *scratch;                   /* 16 floats, zeroed likewise; scratch[0] is set to 1 at each note on */
+    float *scratch;                   /* 16 floats, zeroed likewise; scratch[0] is set at each note on: 2 when no
+                                       * other key of the track is held (the first of a chord or a phrase: an organ's
+                                       * single-triggered percussion), else 1 */
     uint32_t *rng;                    /* the voice's random state (lp_rand) */
     int note;                         /* MIDI note */
 } lp_voice_t;
 
-/* drawing on the engine's screen (240 wide, lp_picture_t.height high) */
+/* drawing on the engine's screen, under its name: 240 wide, lp_picture_t.height high, from (0, 0) */
 enum { LP_NOW, LP_DIM };              /* colours: the bright one, the dim one */
 typedef struct {
     void (*line)(float x0, float y0, float x1, float y1, int color, float width);
@@ -81,6 +83,8 @@ typedef struct {
     uint32_t frame;                   /* counts up for movement */
     int height;
     uint8_t yknob[4], opt[4];         /* the third page's, the options (as lp_voice_t's) */
+    uint8_t page;                     /* the page shown: 0 the engine page (knob), 1 the second (xknob), 2 the third
+                                       * (yknob): light what its knobs turn */
 } lp_picture_t;
 
 enum { LP_PLAIN, LP_PERCENT, LP_BIPOLAR, LP_SWITCH };   /* how a knob shows its 0..127 (bipolar: 64 is 0); a switch is

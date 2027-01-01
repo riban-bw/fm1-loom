@@ -610,7 +610,9 @@ A tonewheel organ with nine drawbars, percussion and key click, based on [setBfr
 
 The **Upper** page has the 2 2/3', 2', 1 3/5' and 1 1/3' drawbars, and the **Top** page the 1' drawbar and CLICK, the key click's level. Each drawbar moves in nine steps, 0 to 8, as on the organ.
 
-The percussion is on the **SEL** list, under "more knobs", as the organ's four switches: PERC turns it on, PERC SOFT makes it quieter (and leaves the drawbars as loud as without it), PERC SLOW makes it fade in 4 seconds instead of 1, and PERC 3RD sounds the third harmonic (2 2/3') instead of the second (4'). It sounds when a key goes down and takes the 1' drawbar, as on the real organ. Give the amp envelope a short attack and release and full sustain. Vibrato and the rotary speaker are effects: put univibe, chorus or tremolo on the track.
+The picture lights the drawbars the page's knobs move.
+
+PERCUSSION is on the **SEL** list, under "more knobs". It adds a bright strike of the third harmonic (2 2/3') that fades in a second, on the first note of a chord or a phrase only: keep a key held and the next notes play without it, as on the real organ. It leaves the drawbars' sound as it is. Give the amp envelope a short attack and release and full sustain. Vibrato and the rotary speaker are effects: put univibe, chorus or tremolo on the track.
 
 ### Pipes
 
@@ -623,7 +625,7 @@ A pipe organ of six stops, based on [Aeolus](https://github.com/SimulPiscator/ae
 | OCTAVE | The principal 4', an octave up |
 | MIXTURE | High ranks that make the sound bright and big, breaking back an octave from C5 up |
 
-The **Stops** page has BOURDON (a stopped 16', an octave below), TRUMPET (a reed 8'), ATTACK (how slowly the pipes speak) and WIND (the pitch's wander and a breath of air). A church sounds big because of its room: send the track to the reverb.
+The **Stops** page has BOURDON (a stopped 16', an octave below), TRUMPET (a reed 8'), ATTACK (how slowly the pipes speak) and WIND (the pitch's wander and a breath of air). The picture shows the stops in the knobs' order, the page's lit. A church sounds big because of its room: send the track to the reverb.
 
 ### VZ
 
@@ -639,6 +641,75 @@ Interactive phase distortion, as on the Casio VZ-1, based on [vz-riban](https://
 The **Env** page has DECAY (how fast the modulator dies away, so the sound darkens: 0 holds it), DETUNE (the second line's, up to 50 cents), LINE B (the second line's level: 0 off) and VEL (how much playing softly takes off the modulator).
 
 Tonewheel, pipes and vz each play five notes at once while every engine is installed, sharing with lace (tonewheel and vz) or cane (pipes). Uninstall engines you don't use and they get more.
+
+### Trio
+
+Three oscillators and a mixer, in the style of the Minimoog Model D. All three play one wave, a little out of tune with each other and drifting slowly, as analog oscillators do. The mixer overloads softly when you turn it up. The filter is the track's: trio's presets use the ladder filter, a four-pole transistor ladder like the Model D's, with its own envelope, and play one note at a time. Install it on the plugins page. Seven presets come with it, from basses to a whistling lead.
+
+| Knob | What it does |
+| --- | --- |
+| WAVE | Triangle, sharktooth (between triangle and saw), saw, square, wide pulse or narrow pulse |
+| DETUNE | Osc 2 up and osc 3 down, by up to 25 cents |
+| INTERVAL | Osc 3's pitch, two octaves down to two octaves up in semitones. The middle is in unison |
+| DRIVE | How hard the mixer is driven: rounder and louder |
+
+The **Mixer** page has the levels of OSC 1, OSC 2, OSC 3 and NOISE. Osc 3 starts off: turn it up for a third voice an interval away, such as an octave below for a bass. Choose legato or mono on the Play page and set a glide for the Model D's slides.
+
+### Duo
+
+Two oscillators a voice, in the style of the Oberheim OB-X. Each plays a saw that turns into a pulse as WAVE goes up. An LFO moves the pulse's width. Every note is a little out of tune and level in its own way (the slop), which makes chords wide and alive, and the two oscillators can spread across the stereo field. The filter is the track's: duo's presets use the 12 dB low-pass, as the OB-X's was. Install it on the plugins page. Six presets come with it: brass, a stab, a sync lead, strings, a pad and a bass.
+
+| Knob | What it does |
+| --- | --- |
+| WAVE | Saw to pulse |
+| WIDTH | The pulse's width, from square to thin |
+| DETUNE | Osc 2, up to 30 cents |
+| INTERVAL | Osc 2's pitch, two octaves down to two octaves up in semitones |
+
+The **Voice** page has SLOP (how far each note strays), SPREAD (osc 1 left, osc 2 right), PWM (how far the LFO moves the width) and NOISE. SYNC is on the **SEL** list: osc 2 starts again with every cycle of osc 1, for the tearing sync lead. Set INTERVAL high to hear it.
+
+### Tines
+
+An electric piano of struck tines, in the style of the Fender Rhodes. Each note is a tine and its tonebar ringing together, a hair apart, with the tine's bell-like overtones in the attack. A magnetic pickup adds growl (the bark) as you play harder. Install it on the plugins page. Six presets come with it, among them a suitcase with its stereo tremolo, a barking one, a mellow one and a bell.
+
+| Knob | What it does |
+| --- | --- |
+| BELL | The overtones in the attack |
+| BARK | The pickup's growl on hard notes |
+| DECAY | How long the notes ring |
+| TONE | The pickup's brightness |
+
+The **Action** page has DYNAMICS (how much playing harder changes the sound, not just its level), BEAT (the slow beat between tine and tonebar), WIDTH (low notes left, high notes right) and THUMP (the hammer's felt). Give the amp envelope full sustain and a short release. For the suitcase's vibrato put tremolo on the track, its PAN up.
+
+### Reeds
+
+An electric piano of struck steel reeds, in the style of the Wurlitzer 200A. Soft notes are round and pure. Hard ones come close to the pickup's plate and turn nasal and biting, and they clear as they fade. Install it on the plugins page. Five presets come with it.
+
+| Knob | What it does |
+| --- | --- |
+| BITE | How close a hard note comes to the plate: how nasal it gets |
+| DECAY | How long the notes ring |
+| TONE | Its brightness |
+| DYNAMICS | How much playing harder adds bite |
+
+Its tremolo is the track's: put tremolo on it, as the reed trem preset does.
+
+### Clav
+
+A struck string under two pickups, in the style of the Hohner Clavinet. The neck pickup is round and full, the bridge pickup thin and bright; PICKUP blends them. Install it on the plugins page. Six presets come with it, among them a wah clav with the autowah and a muted one.
+
+| Knob | What it does |
+| --- | --- |
+| PICKUP | Neck to bridge |
+| BRIGHT | How hard the string is struck: brighter and snappier |
+| MUTE | The mute's yarn: shorter, duller notes |
+| DECAY | How long the notes ring |
+
+PHASE is on the **SEL** list: the bridge pickup turned over against the neck, for the Clavinet's hollow, nasal sound. Set PICKUP near the middle to hear it. The picture shows the string, the pickups (the one you hear most lit) and the yarn.
+
+Trio, duo, tines, reeds and clav share the voice slots as the other added engines do. Clav is the heaviest, its sixteen modes each a sine: while every engine is installed it may play fewer notes at once than the others.
+
+The FM-1 takes up to four added engines at once. Uninstall one on the plugins page to install another.
 
 ### Voile
 
@@ -942,13 +1013,19 @@ Delays, reverbs, choruses, lofi, rumble and added effects such as verb share one
 
 The effects are plugins, like the engines: dirt (drive, rat, fold, crush, ring, tilt, tape, sampler and lofi), motion (tremolo, gate, phaser, univibe, chorus, juno and autowah), delay, and reverb (reverb and rumble). Uninstall the ones you don't use on the plugins page to make room for others. An uninstalled effect leaves the list. A slot that uses it keeps its settings and lets the sound through, and a send with it is silent, until you install it again.
 
-You can add up to four effects of your own on the plugins page, as with engines. They are listed after the FM-1's own, in their group. One comes with LOOM-8:
+You can add up to four effects of your own at once on the plugins page, as with engines. They are listed after the FM-1's own, in their group. These come with LOOM-8:
 
 | Effect | What it does | Knobs |
 | --- | --- | --- |
 | verb | A simple, light reverb: four echoing lines and two diffusers, in the space group | size, damp, width |
+| echo | A ping-pong delay in time with the song: the echoes go left, right, left, each darker than the last. TIME steps through 1/32, 1/16, dotted 1/16, 1/8, dotted 1/8, 1/4, dotted 1/4 and 1/2, as far as 0.72 s reaches. Turning it while it plays bends the echoes, as tape would | time, feedback, tone |
+| comp | A compressor: both sides together, a soft knee and make-up gain, so more squeeze sounds denser, not quieter. SPEED goes from slow (30 ms attack, 640 ms release) to fast | threshold, ratio, speed |
+| dist | Overdrive to fuzz: the lows thinned first, a soft clipper a little off centre for warmth, then a tone control | drive, tone, level |
+| eq | Three bands, each ±12 dB: a low shelf at 100 Hz, a bell at 1 kHz and a high shelf at 8 kHz. The middle of each knob is flat | low, mid, high |
+| flanger | A short swept delay fed back on itself, the two sides a quarter apart: the jet. FEEDBACK below the middle is hollow, above it ringing | rate, depth, feedback |
+| filter | A resonant filter, 20 Hz to 18 kHz. MODE turns it from low-pass through band-pass to high-pass. Move CUTOFF with an LFO or a mod envelope for a sweep | cutoff, resonance, mode |
 
-On a track, verb starts at a mix of 40 %. It rings for about two seconds at its default size.
+On a track, verb and echo start about a third wet and the flanger half wet; the others start fully wet, since they change the sound rather than add to it. Verb rings for about two seconds at its default size, echo for two at its default feedback.
 
 ## Players
 

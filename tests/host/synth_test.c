@@ -40,6 +40,21 @@
 #define LP_SYMBOL vz_plugin
 #include "../../plugins/vz/vz.c"
 #undef LP_SYMBOL
+#define LP_SYMBOL trio_plugin
+#include "../../plugins/trio/trio.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL duo_plugin
+#include "../../plugins/duo/duo.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL tines_plugin
+#include "../../plugins/tines/tines.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL reeds_plugin
+#include "../../plugins/reeds/reeds.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL clav_plugin
+#include "../../plugins/clav/clav.c"
+#undef LP_SYMBOL
 #define LP_SYMBOL verb_plugin                  /* an added effect (plugins/verb) */
 #include "../../plugins/verb/verb.c"
 #define slot_room(s, t, q) (!synth_slot_wait(s, (t) * 2 + (q)))   /* track t's slot q has its memory */
@@ -3335,7 +3350,7 @@ static void grand_tests(void)
             float off, on;
             check("plugin pages: tonewheel's third page and its percussion switch, named, their ranges",
                   !strcmp(txt(TXT(y->name), nb), "1'") && y->hi == 127 && c->def == 64 && c->kind == PK_PCT &&
-                  !strcmp(txt(TXT(o->name), nb), "perc") && o->hi == 1 && o->kind == PK_SWITCH &&
+                  !strcmp(txt(TXT(o->name), nb), "percussion") && o->hi == 1 && o->kind == PK_SWITCH &&
                   tp_info(TP_KSUB, tw)->hi == 0 && !strcmp(synth_plugin_name(tw, 18), "Top") &&
                   tp_info(TP_KSYNC, EG_KNIT) != y);
             check("plugin pages: a new sound takes their defaults", par[1][TP_KSWEEP] == 64 && par[1][TP_ROPS] == 0 &&
@@ -3357,6 +3372,24 @@ static void grand_tests(void)
                 on += block(N, &finite);
             printf("    tonewheel: its percussion off %.3f, on %.3f\n", (double)off, (double)on);
             check("plugin pages: tonewheel's percussion switch (an option) reaches it", finite && on > off * 1.2f);
+            {   /* single-triggered: a key played while another is held has none; the drawbars' sound the same */
+                float later[2];
+                for (int pc = 0; pc < 2; pc++) {
+                    par[1][TP_ROPS] = (uint8_t)pc;
+                    synth_init(S, par);
+                    synth_note_on(S, 1, 48, 100, 0, 42u);
+                    for (int b = 0; b < 2 * 44100 / N; b++)   /* (2 s: the first key's percussion gone) */
+                        block(N, &finite);
+                    synth_note_on(S, 1, 60, 100, 0, 43u);
+                    later[pc] = 0.0f;
+                    for (int b = 0; b < 20; b++)
+                        later[pc] += block(N, &finite);
+                }
+                printf("    tonewheel: a key with another held, percussion off %.4f, on %.4f\n", (double)later[0],
+                       (double)later[1]);
+                check("plugin pages: tonewheel's percussion on the first key only, the drawbars as they were", finite &&
+                      fabs_f(later[1] - later[0]) < 0.01f * later[0]);
+            }
         }
         {   /* plugin ids (loomplug.h): a sound finds its plugin where it is now; another plugin's is silent there, its
              * values kept; one with no id plays no plugin */
@@ -3406,6 +3439,33 @@ static void grand_tests(void)
             check("plugin ids: a plugin's preset carries its id", s[TP_ENGINE] == EG_PLUG0 && tp_lpid(s) == ID[0]);
             for (int j = 0; j < 4; j++)
                 synth_plugin_id_set(EG_PLUG0 + j, 0);
+        }
+        {   /* the other added engines of plugins/, each on a track in turn at its defaults: a held note sounds, a
+             * chord of three plays, and released (the struck ones also left to die away) every voice is free again */
+            static const lp_desc_t *const MORE[] = {&trio_plugin, &duo_plugin, &tines_plugin, &reeds_plugin,
+                                                    &clav_plugin};
+            int ok2 = 1;
+            for (unsigned j = 0; j < sizeof MORE / sizeof MORE[0]; j++) {
+                float held = 0.0f;
+                int used0, chord;
+                synth_plugin_set(EG_PLUG0 + 1, MORE[j]);
+                sound_default(par[1], EG_PLUG0 + 1);
+                synth_init(S, par);
+                used0 = synth_voices_used(S);
+                for (int k = 0; k < 3; k++)
+                    synth_note_on(S, 1, 55 + 4 * k, 100, 0, 60u + (uint32_t)k);
+                for (int b = 0; b < 40; b++)
+                    held += block(N, &finite);
+                chord = synth_voices_used(S) - used0;
+                for (int k = 0; k < 3; k++)
+                    synth_note_off(S, 1, 60u + (uint32_t)k);
+                for (int b = 0; b < 20 * 44100 / (int)N && synth_voices_used(S) > used0; b++)
+                    block(N, &finite);
+                printf("    %-6s held rms %.3f, %d voices, %d left after\n", MORE[j]->name, (double)(held / 40.0f), chord,
+                       synth_voices_used(S) - used0);
+                ok2 &= finite && held > 0.0f && chord == 3 && synth_voices_used(S) == used0;
+            }
+            check("added plugins: trio, duo, tines, reeds and clav play a chord and free their voices", ok2);
         }
         for (int j = 0; j < 3; j++)
             synth_plugin_set(EG_PLUG0 + 1 + j, 0);

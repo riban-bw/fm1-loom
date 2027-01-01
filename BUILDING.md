@@ -167,7 +167,9 @@ lofi), motion (tremolo, gate, phaser, univibe, chorus, juno, autowah), delay, re
 effect leaves the effect lists; a slot that uses it lets the sound through (a send is silent).
 
 Grand is not one of them, and no firmware build (the card build and the simulator included) has it built in: it is
-the added plugins, `plugins/grand`, `tonewheel`, `pipes`, `vz` and the effect `verb`, packed to `app/build/grand.lplug` and so on (every folder of `plugins/` but the template is).
+the added plugins: the engines `plugins/grand`, `tonewheel`, `pipes`, `vz`, `trio`, `duo`, `tines`, `reeds` and `clav`, and the
+effects `verb`, `echo`, `comp`, `dist`, `eq`, `flanger` and `filter`, packed to `app/build/grand.lplug` and so on (every
+folder of `plugins/` but the template is).
 The plugins page offers each of them with an Install button, or use `tools/loom_plugins.py install app/build/grand.lplug`.
 Its presets (`plugins/grand/presets.py`) are in the file and appear among the presets once it is installed. How to write your own: [PLUGINS.md](PLUGINS.md).
 

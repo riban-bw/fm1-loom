@@ -67,6 +67,8 @@
  *                                save, load, pair or change the FM-1's settings, on the track picked, with an undo and a
  *                                redo of each: no track's points may change (then they are gone)
  *   undo, redo                   as HOME + REC, HOME + PLAY; undosize N fails unless the undo's stage is N bytes
+ *   addplugin NAME               an added plugin of plugins/ (any but the template: grand, verb ..) installed: "reboot" to
+ *                                play it (host_addplugin)
  * The demos' stems and taps (tools/demos/render.sh --stems), from the environment:
  *   LOOM_SOLO=1,3,fx1,fx2        only these tracks (dry and their sends) and FX returns sound
  *   LOOM_MST=raw|eq|comp         the master's output taken after that stage (raw: the groups summed, the level;
@@ -2143,13 +2145,109 @@ static void mod_target(const char *tw, const char *pw, int *tgt, int *param)
     if (*param < 0 || *param >= NTP)
         host_die("no parameter", pw);
 }
+/* the added plugins of plugins/ (PLUGINS.md), built into the simulator: "addplugin NAME" puts one where the FM-1 would
+ * (an engine at the number it would like if free, else the first free; an effect at the first free place), then
+ * "reboot" to play it (its voice slots are planned at the start) */
+#undef LP_SYMBOL
+#define LP_SYMBOL hp_grand
+#include "../plugins/grand/grand.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL hp_tonewheel
+#include "../plugins/tonewheel/tonewheel.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL hp_pipes
+#include "../plugins/pipes/pipes.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL hp_vz
+#include "../plugins/vz/vz.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL hp_verb
+#include "../plugins/verb/verb.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL hp_trio
+#include "../plugins/trio/trio.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL hp_duo
+#include "../plugins/duo/duo.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL hp_tines
+#include "../plugins/tines/tines.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL hp_reeds
+#include "../plugins/reeds/reeds.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL hp_clav
+#include "../plugins/clav/clav.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL hp_echo
+#include "../plugins/echo/echo.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL hp_comp
+#include "../plugins/comp/comp.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL hp_dist
+#include "../plugins/dist/dist.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL hp_eq
+#include "../plugins/eq/eq.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL hp_flanger
+#include "../plugins/flanger/flanger.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL hp_filter
+#include "../plugins/filter/filter.c"
+#undef LP_SYMBOL
+static uint32_t hp_id(const char *name)         /* tools/plugin_pack.py id_of: its name's CRC-32 in LP_ID_BITS */
+{
+    uint32_t c = 0xFFFFFFFFu;
+    for (; *name; name++) {
+        c ^= (uint8_t)*name;
+        for (int k = 0; k < 8; k++)
+            c = c >> 1 ^ (0xEDB88320u & (0u - (c & 1u)));
+    }
+    c = ~c & ((1u << LP_ID_BITS) - 1u);
+    return c == 0 || c == LP_ID_NONE ? c ^ 1u << (LP_ID_BITS - 1) : c;
+}
+static void host_addplugin(const char *name)
+{
+    static const lp_desc_t *const ENG[] = {&hp_grand, &hp_tonewheel, &hp_pipes, &hp_vz, &hp_trio, &hp_duo, &hp_tines,
+                                           &hp_reeds, &hp_clav};
+    static const lp_fx_desc_t *const FX[] = {&hp_verb, &hp_echo, &hp_comp, &hp_dist, &hp_eq, &hp_flanger, &hp_filter};
+    static int fx_used;
+    for (unsigned i = 0; i < sizeof FX / sizeof FX[0]; i++)
+        if (!strcmp(name, FX[i]->name)) {
+            if (fx_used >= LP_EFFECTS)
+                host_die("addplugin: every effect place taken", name);
+            efx_lp_set(fx_used++, FX[i], FX[i]->id ? FX[i]->id : hp_id(FX[i]->name));
+            return;
+        }
+    for (unsigned i = 0; i < sizeof ENG / sizeof ENG[0]; i++) {
+        const lp_desc_t *d = ENG[i];
+        int e = -1;
+        if (strcmp(name, d->name))
+            continue;
+        if (d->engine >= LP_ID_FIRST && d->engine < LP_ID_FIRST + LP_ENGINES && !synth_plugin(d->engine))
+            e = d->engine;
+        for (int k = LP_ID_FIRST; e < 0 && k < LP_ID_FIRST + LP_ENGINES; k++)
+            if (!synth_plugin(k))
+                e = k;
+        if (e < 0)
+            host_die("addplugin: every engine number taken", name);
+        synth_plugin_set(e, d);
+        synth_plugin_id_set(e, d->id ? d->id : hp_id(d->name));
+        return;
+    }
+    host_die("addplugin: no such plugin (one of plugins/ but the template)", name);
+}
 static int song_cmd(const char *cmd)
 {
     char buf[512], *w[80];
     int n = words(buf, w, 80), t, k;
     host_env();
-    if (!strcmp(cmd, "plugins") && n > 1) {              /* (the firmware's plugins; the simulator has no added ones) */
+    if (!strcmp(cmd, "plugins") && n > 1) {              /* (the firmware's plugins) */
         synth_plugins = (uint32_t)strtoul(w[1], 0, 0);
+    } else if (!strcmp(cmd, "addplugin") && n > 1) {     /* (one of plugins/: host_addplugin) */
+        host_addplugin(w[1]);
     } else if (!strcmp(cmd, "knob")) {                     /* knob T PARAM VALUE (a name of words: "filter free") */
         static char val[80];
         if (n < 4)
