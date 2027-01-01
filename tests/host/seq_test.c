@@ -1985,7 +1985,7 @@ static void t_arp_grid(void)
      * pattern, an even one, within two blocks of it */
     {
         double at = 0;
-        int n0;
+        int n0 = 0;
         arp_held(7);
         S.clock = SEQ_CLK_RECEIVE;
         for (int b = 0; b < 12 * 44100 / 256; b++) {

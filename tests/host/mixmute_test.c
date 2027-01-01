@@ -236,6 +236,7 @@ static void synth_case(int slot)
     check(t, click_db(O_L) <= SLEW_DB && click_db(O_S1) <= SLEW_DB);
 }
 
+__attribute__((optimize("no-tree-vectorize")))   /* (gcc 12 (aarch64) crashes vectorising its peak) */
 static void kit_case(void)
 {
     char t[120];
