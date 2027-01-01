@@ -134,6 +134,17 @@ To add or remove them from a browser, open `app/build/plugins.html` (each build 
 Chrome or Edge with the FM-1 on USB, and press Connect. It works as a file, with no server. The published site has the
 same page at `plugins/`, holding the release's pack.
 
+To flash a build of your own from the web installer as well, build the site for it and serve it locally (the installer
+fetches the package, so it needs a server; Web MIDI works on `localhost`):
+
+```
+./build.sh --release 0.46.99                      # a release build: the installer takes only those (FM-1_10XXYYZZ)
+python3 tools/make_pages.py app/build/loom-0.46.99.fwsc 0.46.99 /tmp/loom-site
+cd /tmp/loom-site && python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+Then open <http://localhost:8000/install/> to flash, and <http://localhost:8000/plugins/> for the plugins.
+
 M-Flasher writes the firmware and resource region of a package but not its plugins, so after installing with it, add
 them with this page.
 
@@ -154,7 +165,7 @@ Plugins: knit, rayon, jacquard, bellows, braids (cane, voile), sample (sample, s
 acid, kit (drumline, d909, digisophie).
 
 Grand is not one of them, and no firmware build (the card build and the simulator included) has it built in: it is
-an added plugin, `plugins/grand`, packed to `app/build/grand.lplug` (every folder of `plugins/` but the template is).
+the added plugins, `plugins/grand`, `tonewheel`, `pipes` and `vz`, packed to `app/build/grand.lplug` and so on (every folder of `plugins/` but the template is).
 The plugins page offers each of them with an Install button, or use `tools/loom_plugins.py install app/build/grand.lplug`.
 Its presets (`plugins/grand/presets.py`) are in the file and appear among the presets once it is installed. How to write your own: [PLUGINS.md](PLUGINS.md).
 
@@ -162,15 +173,24 @@ Its presets (`plugins/grand/presets.py`) are in the file and appear among the pr
   kits are left out, and a new project and random sounds keep to the installed ones. A saved project's track on a
   missing engine keeps its settings and is silent.
 - Flashing a firmware package sets the plugins to its list: one installed by hand and not listed is erased, one
-  uninstalled by hand and listed comes back.
+  uninstalled by hand and listed comes back. It rewrites the plugins' area up to the end of the firmware's plugins
+  (78 KB with this build's): an added plugin there (in space a removed one left) must be added again.
+- Uninstalling keeps a plugin's bytes (a bit in its header says it is removed), so installing it again is quick and
+  needs no erase while they are there. Its space is reused when an added plugin needs it.
 - An install takes effect after the FM-1 is switched off and on. An uninstall stops the engine at once.
 - `app/build/loom.plugins` only works with the firmware from the same build.
 - The web installer and `fm1_install.py` flash the listed plugins with the firmware.
 
-The plugins live in flash from `LOOM_APP_END` (0x7A000) to 0x97000, one slot of whole 4 KB sectors each, so the user
-sample bank keeps all 200 KB. This ends the app area below the 0x93000 that fm1-base supports
-(`tools/plugin_build.py` overrides it). The plugin code runs from the plain XIP window. Neither has been tried on an
-FM-1 yet.
+The plugins live in flash from `LOOM_APP_END` (0x7A000) to 0x97000, so the user sample bank keeps all 200 KB. The
+firmware's are packed one after another on 64-byte boundaries (sharing sectors); added plugins go anywhere free, on
+64-byte boundaries too, moved there by the installer (PLUGINS.md, Space). This ends the app area below the 0x93000
+that fm1-base supports (`tools/plugin_build.py` overrides it). The plugin code runs from the plain XIP window.
+
+The engines that keep a voice's state outside the voice (cane, tulle, lace, acid, the added plugins) share one block
+of RAM, the size of what those four took before, divided at the start among the installed ones (`sl_plan` in
+`app/dsp/synth.c`, PLUGINS.md, How many voices): an uninstalled engine's RAM gives the others more voices.
+
+None of this has been tried on an FM-1 yet.
 
 ## A development build with mirroring
 

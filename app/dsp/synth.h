@@ -102,14 +102,14 @@ const char *ms_inst_name(int v);                     /* instrument v's name (app
  * E1 the material (the modes' ratios and how long each rings: NLACE of them), E2 bright (the higher modes' share), E3
  * damp (how fast they die; the higher sooner), E4 position (where it is struck: a comb on the modes); its Exciter page
  * (TP_X1..X4) the exciter (LX_*), stretch (the modes' spacing, about 64), spread (the modes across the stereo field),
- * hardness (the mallet's, the noise's color, the bow's pressure). At most CN_SLOTS of its voices (cane's slots: their
- * resonators' state in lc_mem) */
+ * hardness (the mallet's, the noise's color, the bow's pressure). At most its pool's slots of its voices (the voice
+ * slots: their resonators' state) */
 #define NLACE 9
 #define LC_MODES 12
 enum { LX_MALLET, LX_NOISE, LX_BOW, NLX };
 /* EG_PLUG0 .. EG_PLUG0 + 3: the added plugins' engines (loomplug.h LP_ID_FIRST on, PLUGINS.md), each one a .lplug
- * found in the flash (plugins.c plug_boot); none is built in. Their voices play from lace's slots (lc_mem: CN_SLOTS
- * shared), so they take no RAM of their own */
+ * found in the flash (plugins.c plug_boot); none is built in. Their voices play from the voice slots (synth.c sl_plan):
+ * each its own pool when the installed engines leave room, else lace's or cane's, shared */
 /* EG_TARTAN (2026-11-23): Chordism (schwung-chordism, the user's, MIT) as an engine: each note a chord of four
  * oscillators, each its own wave, level and place in the stereo field. Its Engine page E1 the chord (TT_NCHORD types),
  * E2 spread (the intervals scaled, 64 as the type has them), E3 rotation (the inversions, 0..3), E4 detune (each voice
@@ -134,6 +134,9 @@ void tartan_voices(const uint8_t *par, float *semis, float *lvl, float *pan);   
 #define CN_SLOTS 5                                   /* (4 until 2026-11-27: three lace tracks stole a note a step) */
 #define CN_LEN 1536
 int synth_has_engine(int e);          /* 0: engine e's plugin is not installed (dsp/plug.h) */
+/* engine e's voice slots (synth.c sl_plan: made at synth_init from what is installed), its voices at most; -1: it has
+ * none (its voices are not capped so). *shared (if given): another engine plays from the same slots */
+int synth_engine_slots(int e, int *shared);
 void synth_plugin_set(int e, const lp_desc_t *d);
 const lp_desc_t *synth_plugin(int e);
 const char *synth_plugin_name(int e, int k);

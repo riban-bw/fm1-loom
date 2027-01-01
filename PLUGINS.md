@@ -2,7 +2,7 @@
 
 An engine plugin is one `.lplug` file holding a sound engine: its name, knobs, screen picture and code. It is built on
 its own, without rebuilding the firmware, and it runs on any LOOM-8 firmware with the same plugin interface
-(`LP_ABI`, now 1). `plugins/grand` (a modal piano) is a full example; `plugins/template` is the one to copy.
+(`LP_ABI`, now 2). `plugins/grand` (a modal piano) is a full example; `plugins/template` is the one to copy.
 
 This is for added plugins. The engines listed in `app/plugins.list` are also installable, but they are linked with the
 firmware and only run on the build they came from (BUILDING.md, Engine plugins).
@@ -35,13 +35,14 @@ and defines one `lp_desc_t` called `LP_SYMBOL`.
 | Field | What it is |
 | --- | --- |
 | `abi` | `LP_ABI` |
-| `engine` | The engine's number, 15 to 18. Projects and presets save it, so never change it once people use your plugin. 15 is grand's |
+| `engine` | The engine's number, 15 to 18. Projects and presets save it, so never change it once people use your plugin. 15 is grand's, 16 tonewheel's, 17 pipes', 18 vz's: two with one number cannot be installed together |
 | `name` | Up to 11 characters, shown as the engine's name |
 | `knob[4]` | The engine page's knobs: name, default (0 to 127) and how it is shown (`LP_PLAIN`, `LP_PERCENT`, `LP_BIPOLAR`). No name, no knob |
 | `page`, `xknob[4]` | A second page: its name and knobs. Leave out for none |
 | `stereo` | 1 if `run` writes the right channel too |
 | `glide` | Bit per engine knob: it moves smoothly rather than in steps |
 | `cost`, `cost_of` | A voice's CPU share, against 4 for a plain engine. The firmware uses it to limit voices |
+| `state` | Bytes of state a voice needs, up to 3072 (`LP_STATE_MAX`). 0 means 272 |
 | `run` | Makes the sound |
 | `picture` | Optional: draws the engine's screen |
 
@@ -53,12 +54,24 @@ away (a struck sound), or 1 to go on until the envelope ends.
 
 `v` holds the pitch in Hz (with glide, bend and vibrato), the velocity, the note number, the knobs, and:
 
-- `state`: 272 bytes of the voice's own, zeroed when the voice takes your engine up. Keep phases and filters here.
+- `state`: the voice's own bytes (272, or what `.state` asks for), zeroed when the voice takes your engine up. Keep
+  phases, filters and delay lines here.
 - `scratch`: 16 floats, zeroed likewise. `scratch[0]` is set to 1 at every note on, so a struck engine can strike
   again and then set it back to 0.
 - `rng`: for `lp_rand(v->rng)`, noise.
 
-At most five voices of added plugins and lace together sound at once: they share the state slots.
+### How many voices
+
+The engines that keep a voice's state outside the voice (cane, tulle, lace, acid and every added plugin) share one
+block of RAM, divided when the FM-1 starts among the ones installed (`sl_plan` in `app/dsp/synth.c`). Each gets slots
+for five voices of its own when there is room, then more, a slot each in turn, up to 16. If there is not room for that,
+a plugin with 272 bytes or less shares lace's slots and a bigger one shares cane's, five voices between them.
+
+- With every engine installed there is no room to spare: an added plugin shares lace's five voices (or cane's).
+- Uninstall braids (cane and voile) and lace and each plugin get their own 16.
+- Tulle and acid keep theirs as they are (40 grains, two 303s), and leave their RAM to the others when uninstalled.
+
+The track's own limit (6 voices) and the CPU limit still apply.
 
 ### picture
 
@@ -89,18 +102,32 @@ sound when it is chosen. Each preset is a whole sound (about 100 bytes): count t
   so on) is inline and fine. `sinf`, `memcpy` or `memset` will not link. The compiler can turn a large loop into a
   `memset`; if the link reports it missing, make the loop's work less uniform or keep arrays small.
 - **Keep `run` fast, and its stack small** (no array over 128 bytes). It runs in the audio path, from flash.
-- **Keep it small.** A plugin takes whole 4 KB sectors, in one piece.
+- **Keep it small.** A plugin takes its own size of flash, in one piece, on a 64-byte boundary.
 
 ## Space
 
-Added plugins go into free sectors between the firmware and the sample bank; the sample bank keeps its 200 KB. With
-all the firmware's own plugins installed there are 12 KB free: enough for grand (12 KB with its presets), or three
-small plugins (4 KB each).
-Uninstalling a firmware plugin frees more: kit is 36 KB. A firmware plugin cannot be installed again while an added one
-is in its space.
+All plugins live in one area of 116 KB between the firmware and the sample bank; the sample bank keeps its 200 KB.
+The firmware's own plugins are packed at its start (78 KB with all of them). Added plugins go anywhere else, on 64-byte
+boundaries, sharing flash sectors with each other and with the firmware's: so a plugin takes its own size, not whole
+4 KB sectors. With everything installed there are about 37 KB for added plugins (grand is 8.3 KB with its presets; tonewheel, pipes and vz 3 to 4 KB each).
 
-The installers fill free space from the top, so added plugins normally survive a firmware update. An update that needs
-their sectors overwrites them; add them again.
+Uninstalling clears a bit in the plugin's header instead of erasing it. The engine stops at once, and a firmware
+plugin comes back with no erase while its bytes are still there. Its space is reused when another plugin needs it:
+the installers erase a sector only when no installed plugin has bytes in it, and write only where the flash is erased.
+Uninstall kit (33 KB) and the space is there for added plugins.
+
+The installers put added plugins at the top first, above what a firmware update rewrites, so they normally survive
+one. One that had to go lower, in space a firmware plugin left, is overwritten by the next update: add it again. A
+firmware plugin cannot be installed again while an added one is in its space; a firmware plugin that shares a sector
+with it is written again beside it.
+
+### How the file holds the code
+
+A plugin runs in place from the flash, so its code must be linked for where it goes. The `.lplug` holds one image,
+linked for the area's start, and a list of the words in it that hold an address of its own (`relocs.bin`). The installer
+adds the distance to each of them, and to the header's `at` and `desc`, and works out the header's CRC again.
+`plugin_pack.py` checks the list by linking the plugin at three other places and comparing them byte for byte. A kind of
+reference it does not know stops the build.
 
 ## Safety
 
@@ -110,6 +137,6 @@ still be removed with the plugins page or `loom_plugins.py uninstall`.
 ## Changing the interface
 
 Anything a built plugin depends on is part of the interface: the structs and constants in `loomplug.h`, what the
-firmware does with them, the flash header and the presets' layout (the parameters' numbers in it are synth.h's `TP_*`,
+firmware does with them, the flash header, the file's layout, the relocations and the presets' layout (the parameters' numbers in it are synth.h's `TP_*`,
 which projects save by number too, so they never move). Change one and raise `LP_ABI` (and `ABI` in `tools/plugin_pack.py`);
 every plugin must then be built again.

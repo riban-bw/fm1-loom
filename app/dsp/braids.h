@@ -40,8 +40,8 @@
  *     against the in-tune octave (+12) read as out of tune; now the hum -12, the prime on the note, the minor third
  *     +3 (Braids'), the fifth +7 (Braids' +9.2), the octave and the upper partials as Braids has them
  *   - one note a voice: Braids' three overlapping plucked strings are LOOM-8's voices; the waveguides keep one
- *     model's lines in one of CN_SLOTS slots (int16, CN_LEN a slot: RAM, beside synth_t; synth.c gives a slot
- *     to a cane note and keeps cane to CN_SLOTS voices). Below the lines' reach (bow under ~37 Hz, flute under
+ *     model's lines in one of its slots (int16, CN_LEN a slot: RAM, the voice slots: synth.c sl_plan gives a slot
+ *     to a cane note and keeps cane to its slots' voices). Below the lines' reach (bow under ~37 Hz, flute under
  *     ~62 Hz) the line plays an octave up, as Braids' does;
  *   - the lines hold int16 (Braids' bowed and fluted ones int8): the same range, 256 times finer;
  *   - the bowing friction and the flute's jet are their formulas, not the tables' steps; the bell and the drum
@@ -69,11 +69,9 @@ enum { CN_PLUCK, CN_BOW, CN_REED, CN_FLUTE, CN_BELL, CN_DRUM };
 #define CN_BORE 1152                     /* flute: the bore; the jet after it */
 #define CN_PLK 1024                      /* pluck: the longest string line (+1 guard) */
 typedef union { int16_t s[CN_LEN]; float f[CN_LEN / 2]; } cn_slot_t;
-#ifdef PLAT_HOST
-static cn_slot_t cn_mem[CN_SLOTS];
-#else
-static cn_slot_t cn_mem[CN_SLOTS] __attribute__((section(".pool")));   /* the pool (zeroed at start, as .bss) */
-#endif
+/* a cane voice's slot: of its pool in the voice slots (synth.c sl_plan: CN_SLOTS with every engine installed, more
+ * when others leave room); 0 none (then it plays nothing) */
+#define CN_MEM(v) ((cn_slot_t *)sl_at(SP_CANE, (v)->tws))
 
 /* the bell's and the drum's partials: offsets (1/128 semitone), strike amplitudes, decays per 1/4000 s
  * (Braids' render block), long and short (timbre between) */
@@ -165,9 +163,9 @@ static inline int cn_model(float k) { int m = (int)(k + 0.5f); return m < 0 ? 0 
 static void cn_clear(voice_t *v)
 {
     int i;
-    if (v->tws < CN_SLOTS)
-        for (i = 0; i < CN_LEN; i++)
-            cn_mem[v->tws].s[i] = 0;
+    cn_slot_t *sl = CN_MEM(v);
+    for (i = 0; sl && i < CN_LEN; i++)
+        sl->s[i] = 0;
     for (i = 1; i < 16; i++)
         v->o[i] = 0.0f;
 }
@@ -263,7 +261,7 @@ static void cn_prep(voice_t *v)
     case CN_BELL:
     case CN_DRUM: {
         int bell = m == CN_BELL, np = bell ? 11 : 6, i;
-        float *pt = v->tws < CN_SLOTS ? cn_mem[v->tws].f : 0, p0 = tb * 32767.0f;
+        float *pt = CN_MEM(v) ? CN_MEM(v)->f : 0, p0 = tb * 32767.0f;
         int bal = ((32767 - (int)p0) >> 8);
         bal = bal * bal >> 7;
         if (!pt)
@@ -312,7 +310,7 @@ static void cn_chunk(voice_t *v)
 {
     cfg_t *c = &v->c;
     int m = (int)c->ex[19], i;
-    float *pt = v->tws < CN_SLOTS ? cn_mem[v->tws].f : 0;
+    float *pt = CN_MEM(v) ? CN_MEM(v)->f : 0;
     if (!pt || (int)v->o[0] != m + 1)
         return;
     if (v->o[11] < 0.0f) {                       /* the strike */
@@ -629,18 +627,19 @@ static __attribute__((noinline)) void cn_run(voice_t *v, float *xl, float *xr, i
     int md = (int)v->c.ex[19], i;
     float g = CN_GAIN[md];
     (void)xr;
-    if (v->tws >= CN_SLOTS || (int)v->o[0] != md + 1) {   /* no slot (never expected): silence */
+    cn_slot_t *sl = CN_MEM(v);
+    if (!sl || (int)v->o[0] != md + 1) {   /* no slot (never expected): silence */
         for (i = 0; i < m; i++)
             xl[i] = 0.0f;
         return;
     }
     switch (md) {
-    case CN_PLUCK: cn_pluck(v, cn_mem[v->tws].s, xl, m, g); break;   /* (each model's gain at its last step) */
-    case CN_BOW: cn_bow(v, cn_mem[v->tws].s, xl, m, g); break;
-    case CN_REED: cn_reed(v, cn_mem[v->tws].s, xl, m, g); break;
-    case CN_FLUTE: cn_flute(v, cn_mem[v->tws].s, xl, m, g); break;
-    case CN_BELL: cn_bell(v, cn_mem[v->tws].f, xl, m, g); break;
-    default: cn_drum(v, cn_mem[v->tws].f, xl, m, g); break;
+    case CN_PLUCK: cn_pluck(v, sl->s, xl, m, g); break;   /* (each model's gain at its last step) */
+    case CN_BOW: cn_bow(v, sl->s, xl, m, g); break;
+    case CN_REED: cn_reed(v, sl->s, xl, m, g); break;
+    case CN_FLUTE: cn_flute(v, sl->s, xl, m, g); break;
+    case CN_BELL: cn_bell(v, sl->f, xl, m, g); break;
+    default: cn_drum(v, sl->f, xl, m, g); break;
     }
 }
 

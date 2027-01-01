@@ -9,19 +9,24 @@
 #include <stdint.h>
 #include "fastmath.h"
 
-#define LP_ABI 1u
-/* in the flash a plugin starts a 4 KiB sector with this header (lp_hdr_t), then its code and constants.
- * It runs in place, so it is linked for that very sector: a .lplug holds an image for each */
-#define LP_MAGIC 0x31584C4Cu
-#define LP_SECTOR 0x1000u
+#define LP_ABI 2u                     /* 2 since 2027-01: placed by the byte (at), its state word, its state's size */
+/* in the flash a plugin starts at any LP_ALIGN boundary of the plugins' area with this header (lp_hdr_t), then its
+ * code and constants; plugins share sectors. It runs in place, so it is linked for that very place: a .lplug holds
+ * one image and the places in it that hold an address of its own (relocs.bin: each a 4-byte word, low byte first, at
+ * that offset of the image), which the installer moves to where it puts the plugin */
+#define LP_MAGIC 0x32584C4Cu
+#define LP_SECTOR 0x1000u             /* the flash's erase */
+#define LP_ALIGN 64u
 #define LP_HDR 48u
 typedef struct {
     uint32_t magic, abi, engine;
-    uint32_t sector;                  /* the flash offset it is linked for / LP_SECTOR */
+    uint32_t at;                      /* the flash offset it is linked for (a multiple of LP_ALIGN) */
     uint32_t len, crc;                /* of what follows the header */
     uint32_t desc;                    /* the address of its lp_desc_t */
     uint32_t presets;                 /* where its presets start, from the header's first byte (in len); 0: none */
-    char name[16];
+    uint32_t state;                   /* 0xFFFFFFFF as written; removed and restored by clearing its bits one at a
+                                       * time, no erase (plugins.c lp_live): an even count of cleared bits is there */
+    char name[12];
 } lp_hdr_t;
 _Static_assert(sizeof(lp_hdr_t) == LP_HDR, "the header");
 /* a plugin's presets (tools/plugin_pack.py writes them from the folder's presets.py, after the code): a byte, how
@@ -33,7 +38,8 @@ _Static_assert(sizeof(lp_hdr_t) == LP_HDR, "the header");
 #define LP_PRESETS 8                  /* a plugin's presets at most */
 #define LP_SR 44100.0f
 #define LP_SUB 16                     /* run() is asked for at most this many samples */
-#define LP_STATE_BYTES 272u           /* a voice's state (float aligned) */
+#define LP_STATE_BYTES 272u           /* a voice's state (float aligned) when lp_desc_t.state is 0 */
+#define LP_STATE_MAX 3072u            /* the most it may ask for */
 #define LP_ID_FIRST 15                /* engine numbers of added plugins, saved in projects and presets */
 #define LP_ENGINES 4
 #define LP_NAME_LEN 12                /* with the closing 0 */
@@ -45,7 +51,7 @@ typedef struct {
     float vel;                        /* 0..1 */
     float knob[4];                    /* the engine page's knobs, 0..1, after LFOs and locks */
     float xknob[4];                   /* the second page's, 0..127 */
-    float *state;                     /* LP_STATE_BYTES, zeroed when a voice takes the engine up */
+    float *state;                     /* lp_desc_t.state bytes, zeroed when a voice takes the engine up */
     float *scratch;                   /* 16 floats, zeroed likewise; scratch[0] is set to 1 at each note on */
     uint32_t *rng;                    /* the voice's random state (lp_rand) */
     int note;                         /* MIDI note */
@@ -88,7 +94,14 @@ typedef struct lp_desc {
     int (*run)(const lp_voice_t *v, float *l, float *r, int n);
     int (*cost_of)(const float *scratch);   /* optional: cost as it is now */
     void (*picture)(const lp_gfx_t *g, const lp_picture_t *p);   /* optional */
+    /* a voice's state, in bytes (up to LP_STATE_MAX); 0: LP_STATE_BYTES. Its voices play from slots of that size (the
+     * firmware gives each plugin its own when there is RAM for them, else it shares another engine's) */
+    uint16_t state;
 } lp_desc_t;
+#if UINTPTR_MAX == 0xFFFFFFFFu
+#include <stddef.h>
+_Static_assert(offsetof(lp_desc_t, state) == 104, "lp_desc_t.state where tools/plugin_pack.py reads it");
+#endif
 
 LP_INLINE uint32_t lp_rand(uint32_t *s)
 {

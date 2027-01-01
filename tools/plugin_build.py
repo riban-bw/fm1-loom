@@ -4,8 +4,9 @@
 
 fm1-base's build (base/tools/build.py, not changed) is run with three things added: -DLOOM_PLUGINS=1,
 the app area ending at APP_END instead of 0x97000, and a linker script that puts each engine's sections
-in a slot of its own between APP_END and 0x97000. After the link each slot is written out as a plugin
-image, checked, and packed into app/build/NAME.plugins (tools/loom_plugins.py installs from it)."""
+in a slot of its own between APP_END and 0x97000, one after another on ALIGN boundaries (so they share sectors,
+app/plugins.c). After the link each slot is written out as a plugin image, checked, and packed into
+app/build/NAME.plugins (tools/loom_plugins.py installs from it)."""
 import os
 import re
 import struct
@@ -29,8 +30,9 @@ ALIASES = {"cane": "braids", "voile": "braids", "slice": "sample", "drum": "kit"
 APP_END = int(os.environ.get("LOOM_APP_END", "0x7A000"), 0)
 DATA_LO = 0x97000
 SECTOR = 0x1000
+ALIGN = 64                  # (app/dsp/loomplug.h LP_ALIGN)
 HDR = 32
-MAGIC = 0x31504C4C
+MAGIC = 0x32504C4C          # (app/plugins.c PLUG_MAGIC)
 MARK = struct.pack("<2I", 0x4D4F4F4C, 0x44495550)
 
 
@@ -76,13 +78,13 @@ def preinstalled():
 
 
 def layout(objs):
-    """-> {name: (flash offset, slot bytes)}, whole sectors, one after another from APP_END"""
+    """-> {name: (flash offset, slot bytes)}, on ALIGN boundaries, one after another from APP_END"""
     off, slots = APP_END, {}
     for n, s in section_sizes(objs).items():
-        slots[n] = (off, (s + SECTOR - 1) // SECTOR * SECTOR)
+        slots[n] = (off, (s + ALIGN - 1) // ALIGN * ALIGN)
         off += slots[n][1]
     used = off - APP_END
-    print(f"plugins  {used // 1024} KB of {(DATA_LO - APP_END) // 1024} KB (slots of whole 4 KB sectors)")
+    print(f"plugins  {used / 1024:.1f} KB of {(DATA_LO - APP_END) // 1024} KB, packed (the rest is for added plugins)")
     if off > DATA_LO:
         raise SystemExit(f"plugins: {off - DATA_LO} B too many: a lower LOOM_APP_END (now {APP_END:#x})")
     return slots
@@ -194,20 +196,26 @@ def main():
         (build.OUT / (build.NAME + ".bin")).write_bytes(img)
         pack = build.OUT / (build.NAME + ".plugins")
         region = bytearray(b"\xFF" * (max(o + s for o, s in slots.values()) - APP_END))
+        every = bytearray(region)                    # (each at its place, installed or not: the mark's check)
         with zipfile.ZipFile(pack, "w", zipfile.ZIP_DEFLATED) as z:
             lines = [f"build {ident:08X}"]
             for i, (n, body) in enumerate(bodies.items()):
-                head = struct.pack("<5I", MAGIC, i, ident, len(body), zlib.crc32(body)).ljust(HDR, b"\0")
+                # its state word (app/plugins.c PLUG_STATE) erased: there as written
+                head = struct.pack("<6I", MAGIC, i, ident, len(body), zlib.crc32(body), 0xFFFFFFFF).ljust(HDR, b"\0")
                 blob = head + body
                 off, size = slots[n]
-                if any(blob[s + 0xF06:s + 0xF08] == b"AT" for s in range(0, len(blob), SECTOR)):
-                    raise SystemExit(f"plugins: {n} holds an update record's mark at 0xF06 of a sector")
+                every[off - APP_END:off - APP_END + len(blob)] = blob
                 z.writestr(f"{n}.bin", blob)
                 if n in want:
                     region[off - APP_END:off - APP_END + len(blob)] = blob
                 lines.append(f"{i} {n} {len(blob)} {size} {ENGINES.get(n, n)}")
-                print(f"plugin   {n:9} {len(blob):6} B  at {off:#x} ({size // 1024} KB)")
+                print(f"plugin   {n:9} {len(blob):6} B  at {off:#x}")
             z.writestr("index.txt", "\n".join(lines) + "\n")
+        # an update record's mark ("AT" at 0xF06 of a sector, base/include/plat.h): never, where each plugin goes
+        # (APP_END is a sector's start)
+        bad = [s for s in range(0, len(every), SECTOR) if every[s + 0xF06:s + 0xF08] == b"AT"]
+        if bad:
+            raise SystemExit(f"plugins: an update record's mark at {APP_END + bad[0] + 0xF06:#x}: change a plugin a little")
         print(f"plugins  {pack}  build {ident:08X}")
         added = []
         for d in sorted(p for p in (ROOT / "plugins").iterdir() if p.is_dir() and p.name != "template"):

@@ -211,8 +211,9 @@ typedef struct {
                                        * bit 1: started since the last render, its first configuration due there */
     uint8_t vi;                       /* the voice's index (its sample cache, smp_vc) */
     float cost_m;                     /* its render's measured time, clock ticks a frame (a running mean; 0 none yet) */
-    uint8_t tws, tws_pend;            /* cane, tulle, lace: the slot it plays from, and its pending note's (CN_NONE) */
-    uint8_t tws_eng;                  /* the engine of its pending note's slot (cane's slots or tulle's) */
+    uint8_t tws, tws_pend;            /* cane, tulle, lace, a plugin: the slot it plays from (of its engine's pool,
+                                       * sl_plan), and its pending note's (CN_NONE) */
+    uint8_t tws_eng;                  /* the pool of its pending note's slot (synth.c SP_*) */
     uint8_t core;                     /* the core rendering it this pass (voice_render: tulle's half of its pool) */
     uint8_t as, as_pend;              /* acid: its 303's slot (acid_mem), and its pending note's (ACID_NONE) */
     float amp_cur, amp_step;          /* the amp level, ramped inside the sub-block */
@@ -516,6 +517,17 @@ static int e_glide(int e)
 }
 static inline int eg_here(int e) { return e >= LP_ID_FIRST ? lp_of(e) != 0 : EG_PLUG[e] == NPLUG || plug_has(EG_PLUG[e]); }
 int synth_has_engine(int e) { return e >= 0 && e < NENGINE && eg_here(e); }
+/* the voice slots: the RAM of the engines that keep a voice's state outside the voice (cane's lines, tulle's grains,
+ * lace's resonators, acid's 303s, the added plugins' state), one arena shared out at synth_init by what is installed
+ * (sl_plan, below). A pool is a run of slots of one size; an engine plays from one pool (sl_of), and engines may share
+ * one: a voice of theirs takes any slot of it no other voice holds (cn_find, cn_reserve). SP_NONE: the engine has none */
+enum { SP_CANE, SP_TULLE, SP_LACE, SP_ACID, SP_PLUG0, SP_N = SP_PLUG0 + LP_ENGINES, SP_NONE = 0xFF };
+static uint8_t *sl_base[SP_N];
+static uint16_t sl_size[SP_N];                  /* a slot's bytes (tulle: 0, its grains are its pool's whole) */
+static uint8_t sl_n[SP_N];                      /* its slots: its engines' voices at most */
+static uint8_t sl_of[NENGINE];
+static inline void *sl_at(int p, unsigned j) { return p < SP_N && j < sl_n[p] ? sl_base[p] + j * sl_size[p] : 0; }
+static inline int sl_pool(int e) { return e >= 0 && e < NENGINE ? sl_of[e] : SP_NONE; }
 static void eng_init(voice_t *v)
 {
     int i;
@@ -1413,7 +1425,7 @@ PLUG_BRAIDS
 
 PLUG_END
 PLUG_TULLE
-/* tulle: grains of a sample (synth.h EG_TULLE). At most CN_SLOTS of its voices (cane's slot logic: cn_find, cn_reserve:
+/* tulle: grains of a sample (synth.h EG_TULLE). At most CN_SLOTS of its voices (its pool's: cn_find, cn_reserve:
  * a cap only); their grains come from one pool of TL_POOL (tl_mem), a slot's range each note's. A grain
  * reads the sample from its start position at the note's pitch (the sample engine's rate, detuned at random by pitch),
  * a block at a time (smp_play, its own decode window: dsp/sample.h smp_cache_t), under a sine-squared window (as
@@ -1465,11 +1477,9 @@ static inline float tl_win(float ph, float att)
     float u = ph < att ? 0.5f * ph / att : 0.5f + 0.5f * (ph - att) / (1.0f - att), w = 4.0f * u * (1.0f - u);
     return w * w;
 }
-#ifdef PLAT_HOST
-static tl_grain_t tl_mem[TL_POOL];
-#else
-static tl_grain_t tl_mem[TL_POOL] __attribute__((section(".pool")));   /* the pool (zeroed at start, as .bss) */
-#endif
+/* the pool: TL_POOL grains in the voice slots with tulle installed (sl_plan; none without it) */
+static tl_grain_t *tl_mem;
+static unsigned tl_ng;
 static const voice_t *tl_voices;                 /* the synth's voices (a grain whose voice no longer plays tulle is free) */
 static void tl_prep(voice_t *v)
 {
@@ -1514,7 +1524,7 @@ static inline int tl_free(const tl_grain_t *g)   /* a grain no voice plays (its 
 /* (scat) another note's grain reads stream i (a voice's): its cache kept meanwhile (cs_rings) */
 static int tl_reading(int i)
 {
-    for (int k = 0; k < TL_POOL; k++)
+    for (int k = 0; k < (int)tl_ng; k++)
         if (tl_mem[k].on && tl_mem[k].c.st == (uint8_t)(i + 1) && tl_mem[k].own != (uint8_t)i && !tl_free(&tl_mem[k]))
             return 1;
     return 0;
@@ -1526,7 +1536,7 @@ static int tl_reading(int i)
  * window written by both: the FM-1 crashed in the decoder, 2026-11-23). A note moved to the other core keeps its
  * grains: only it touches them; notes start and end before the cores' pass (a grain whose note is not sounding is
  * not rendered meanwhile). A taken grain's owner written before its on, read after it (tl_spawn, tl_run) */
-#define TL_HALF (TL_POOL / 2)
+#define TL_HALF (TL_POOL / 2)                   /* (tl_ng: TL_POOL while tulle plays, sl_plan) */
 #define TL_LITE_HALF 8                           /* (lite: a core's grains at most, 40 % of tulle's most: a streamed stereo grain costs ~2.5 % of the budget) */
 static volatile uint8_t tl_lite;                 /* the engine's load check (synth_acid_lite): a block over 95 %, and
                                                   * each core sounds TL_LITE_HALF grains at most until a calm second; its
@@ -1706,7 +1716,7 @@ static __attribute__((noinline)) void tl_scat_mark(const voice_t *v)
         cs_tiles_t *t = (cs_tiles_t *)(void *)((uint8_t *)sring + ns * 512u);
         const uint16_t mk = t->clk;   /* (once: the pump may move it meanwhile, on the other core) */
         uint32_t nrq = 0;
-        for (int q = 0; q < TL_POOL; q++) {  /* (every grain reading this stream: any note's) */
+        for (int q = 0; q < (int)tl_ng; q++) {  /* (every grain reading this stream: any note's) */
             const tl_grain_t *g = &tl_mem[q];
             if (!g->on || g->c.st != (uint8_t)(v->vi % NVOICE + 1u))
                 continue;
@@ -1750,7 +1760,7 @@ static __attribute__((noinline)) void tl_run(voice_t *v, float *xl, float *xr, i
     unsigned ranges;
     for (i = 0; i < m; i++)
         xl[i] = xr[i] = 0.0f;
-    if (!sm || v->tws >= CN_SLOTS)
+    if (!sm || v->tws >= sl_n[SP_TULLE] || !tl_ng)
         return;
     tl_cw_t cwin, *cw = 0;
 #if FM1B_SD
@@ -1765,7 +1775,7 @@ static __attribute__((noinline)) void tl_run(voice_t *v, float *xl, float *xr, i
      * length over them: the grains spread evenly (asked more, they bunched: each new one waited for an old one to end, so
      * they began together, a pulse at a few Hz) */
     ivl = fm_maxf(c->ex[4], c->ex[3] / (float)avail);
-    for (k = 0; k < TL_POOL; k++) {
+    for (k = 0; k < (int)tl_ng; k++) {
         if (!tl_mem[k].on)
             continue;
         __asm__ volatile("" ::: "memory");      /* (on, then its owner: as tl_spawn wrote them) */
@@ -1797,7 +1807,7 @@ static __attribute__((noinline)) void tl_run(voice_t *v, float *xl, float *xr, i
         v->o[0] += ivl * v->o[3] * ((1.0f - c->ex[5]) + c->ex[5] * -0.6931472f * fm_log2f(u));
     }
     v->o[0] -= (float)m;
-    for (k = 0; k < TL_POOL; k++) {              /* each grain: its block read at once (the sample engine's reader),
+    for (k = 0; k < (int)tl_ng; k++) {              /* each grain: its block read at once (the sample engine's reader),
                                                   * then its window (sin^2 as (4p(1-p))^2) and its pan */
         tl_grain_t *g = &tl_mem[k];
         int s, n;
@@ -1903,7 +1913,7 @@ PLUG_LACE
  * shorter by hardness and velocity), noise (white noise through a one-pole, brighter by hardness: the modes' inputs
  * scaled by 2 sqrt(1 - r), so a long-ringing mode does not swell above the rest), bow (STK's bow table on the bow's
  * speed less the modes' velocity, their summed output's step: hardness its pressure; the force's DC taken out: a bell's
- * hum took it). The even modes left, the odd right, by spread. At most CN_SLOTS of its voices, the resonators' state
+ * hum took it). The even modes left, the odd right, by spread. At most its pool's slots of its voices, the resonators' state
  * and coefficients in their slot (lc_mem), made again only when what makes them moved (key). o[0] samples since the
  * strike, o[1] the noise's low-pass, o[2] the last output, o[3] the one before, o[4] the bow force's mean. ex[0] the
  * mallet's length (samples), ex[1] the noise's coefficient, ex[2] the bow's slope, ex[3] the exciter, ex[4] spread,
@@ -1927,11 +1937,7 @@ typedef struct {
     float y1[LC_MODES], y2[LC_MODES], a1[LC_MODES], a2[LC_MODES], g[LC_MODES];
     float key[8];                     /* what the coefficients were made from (a cleared slot: 0, never a note's) */
 } lc_slot_t;
-#ifdef PLAT_HOST
-static lc_slot_t lc_mem[CN_SLOTS];
-#else
-static lc_slot_t lc_mem[CN_SLOTS] __attribute__((section(".pool")));   /* the pool (zeroed at start, as .bss) */
-#endif
+#define LC_MEM(v) ((lc_slot_t *)sl_at(SP_LACE, (v)->tws))   /* its slot (the voice slots: sl_plan); 0 none */
 static inline int lc_mat(float k) { int m = (int)(k + 0.5f); return m < 0 ? 0 : m >= NLACE ? NLACE - 1 : m; }
 /* mode k's ratio (stretched) and level (bright's tilt, position's comb), before the power's normalising */
 static inline float lc_mode(int m, int k, float stretch, float bright, float pos, float *lvl)   /* (log2 of the ratio) */
@@ -1944,7 +1950,7 @@ static inline float lc_mode(int m, int k, float stretch, float bright, float pos
 static void lc_init(voice_t *v)
 {
     int i;
-    float *z = v->tws < CN_SLOTS ? (float *)&lc_mem[v->tws] : 0;
+    float *z = (float *)LC_MEM(v);
     for (i = 0; z && i < (int)(sizeof(lc_slot_t) / sizeof(float)); i++)
         z[i] = 0.0f;
     for (i = 0; i < 6; i++)
@@ -1953,7 +1959,7 @@ static void lc_init(voice_t *v)
 static void lc_prep(voice_t *v)
 {
     cfg_t *c = &v->c;
-    lc_slot_t *sl = v->tws < CN_SLOTS ? &lc_mem[v->tws] : 0;
+    lc_slot_t *sl = LC_MEM(v);
     int m = lc_mat(c->ek[0]), ex = (int)c->ex[10] % NLX, k, top = 0;
     float f = fm_clampf(c->freq, 16.0f, 12000.0f), hard = c->ex[13] * (1.0f / 127.0f), damp = c->e[2], t0, hfd, nrm = 0.0f;
     float stretch = (c->ex[11] - 64.0f) * (1.0f / 64.0f);
@@ -2058,7 +2064,7 @@ SY_INLINE void lc_two(lc_slot_t *sl, int ka, int kb, const float *x, float *acc,
 static __attribute__((noinline)) void lc_run(voice_t *v, float *xl, float *xr, int m)
 {
     const cfg_t *c = &v->c;
-    lc_slot_t *sl = v->tws < CN_SLOTS ? &lc_mem[v->tws] : 0;
+    lc_slot_t *sl = LC_MEM(v);
     int ex = (int)c->ex[3], nm = sl ? (int)sl->key[7] : 0, i, k;
     float x[SUB], ev[SUB], od[SUB], sp = c->ex[4], g = LC_GAIN[ex % NLX];
     for (i = 0; i < m; i++)
@@ -2986,7 +2992,7 @@ static int tl_card(voice_t *v, const smp_t *sm, tl_cw_t *cw)
             cs_start_at(i, sm, e, 0u);
             st->rdv = 1;
             st->scat = 1;
-            for (int k = 0; k < TL_POOL; k++)
+            for (int k = 0; k < (int)tl_ng; k++)
                 if (tl_mem[k].own == v->vi)
                     tl_mem[k].on = 0;
         }
@@ -3005,7 +3011,7 @@ static int tl_card(voice_t *v, const smp_t *sm, tl_cw_t *cw)
     if (!mine || C < st->rd || C >= st->rd + win) {   /* (a new note's stream, or the place jumped: again from there) */
         cs_start_at(i, sm, e, a);
         st->rdv = 1;
-        for (int k = 0; k < TL_POOL; k++)        /* (its grains of the old place let go: their frames are gone) */
+        for (int k = 0; k < (int)tl_ng; k++)        /* (its grains of the old place let go: their frames are gone) */
             if (tl_mem[k].own == v->vi)
                 tl_mem[k].on = 0;
     }
@@ -3026,7 +3032,7 @@ static void tl_card_rd(voice_t *v, uint32_t a)
 {
     cs_stream_t *st = &smp_cs[v->vi % NVOICE];
     uint32_t r = a;
-    for (int k = 0; k < TL_POOL; k++) {
+    for (int k = 0; k < (int)tl_ng; k++) {
         const tl_grain_t *g = &tl_mem[k];
         if (!g->on || g->own != v->vi)
             continue;
@@ -3626,7 +3632,7 @@ PLUG_ACID
  * when its 303 has been silent BASS303_IDLE_HOLD samples (the 303 stays warm between notes, as X0X's) */
 #define ACID_NONE 0xFFu
 #define ACID_VOL 118                              /* the 303's volume pot (-4 dB): its plain note as loud as the engines' */
-static bass303_t acid_mem[NACID];
+#define ACID_MEM(v) ((bass303_t *)sl_at(SP_ACID, (v)->as))   /* its 303 (the voice slots: sl_plan); 0 none */
 static uint8_t acid_lite;                        /* the overload guard's first step (engine.c ACID_LITE_ON): set between
                                                   * renders, read by every acid render */
 #define NACIDP 15
@@ -3647,7 +3653,7 @@ static inline void acid_note(voice_t *v, int note, int vel, int slide)   /* (fro
 PLUG_ACID
 static void acid_chunk(voice_t *v)
 {
-    bass303_t *b = v->as < NACID ? &acid_mem[v->as] : 0;
+    bass303_t *b = ACID_MEM(v);
     int i;
     if (!b)
         return;
@@ -3663,7 +3669,7 @@ static void acid_chunk(voice_t *v)
 }
 static __attribute__((noinline)) void acid_run(voice_t *v, float *xl, int m)
 {
-    bass303_t *b = v->as < NACID && v->o[4] < 0.5f ? &acid_mem[v->as] : 0;
+    bass303_t *b = v->o[4] < 0.5f ? ACID_MEM(v) : 0;
     int i;
     if (!b) {                                    /* no slot (or not set up): silent, the voice free */
         for (i = 0; i < m; i++)
@@ -3691,8 +3697,9 @@ PLUG_END
 
 static void lp_init(voice_t *v)
 {
-    float *z = v->tws < CN_SLOTS ? (float *)(void *)&lc_mem[v->tws] : 0;
-    for (uint32_t i = 0; z && i < LP_STATE_BYTES / sizeof(float); i++)
+    const int p = sl_pool(v->engine);
+    float *z = (float *)sl_at(p, v->tws);
+    for (uint32_t i = 0; z && i < sl_size[p] / sizeof(float); i++)
         z[i] = 0.0f;
 }
 _Static_assert(sizeof(lc_slot_t) >= LP_STATE_BYTES, "an added plugin's state in a lace slot");
@@ -3705,7 +3712,7 @@ static __attribute__((noinline)) void lp_run(voice_t *v, const lp_desc_t *d, flo
         p.knob[i] = v->c.e[i];
         p.xknob[i] = v->c.ex[10 + i];
     }
-    p.state = v->tws < CN_SLOTS ? (float *)(void *)&lc_mem[v->tws] : 0;
+    p.state = (float *)sl_at(sl_pool(v->engine), v->tws);
     p.scratch = v->o;
     p.rng = &v->rng;
     p.note = v->note;
@@ -3961,11 +3968,12 @@ static int knit_find(const synth_t *s, int trk) /* the knit voice to take when t
     return best;
 }
 
-/* cane's cap: its waveguides play from CN_SLOTS line slots (dsp/braids.h cn_mem), so at most CN_SLOTS of its
- * voices: one that plays cane (sounding) or will (a steal's pending note that voice_take kept a slot for). Tulle's the
- * same way, CN_SLOTS slots of its own (tl_mem), and lace (lc_mem): eg says which engine's slots */
-static inline int sl_family(int e) { return e >= LP_ID_FIRST ? EG_LACE : e; }   /* (added plugins in lace's slots) */
-static inline int sl_engine(int e) { e = sl_family(e); return e == EG_CANE || e == EG_TULLE || e == EG_LACE; }
+/* the slot engines' cap: a voice of one plays from a slot of its pool (the voice slots, sl_plan: cane's lines, tulle's
+ * place in its grains, lace's resonators, an added plugin's state), so at most as many of the pool's voices as it has
+ * slots: one that plays an engine of the pool (sounding) or will (a steal's pending note that voice_take kept a slot
+ * for). eg says which pool (SP_*); engines sharing a pool steal from each other (acid has its own: acid_find) */
+static inline int sl_family(int e) { return sl_pool(e); }
+static inline int sl_engine(int e) { e = sl_pool(e); return e != SP_NONE && e != SP_ACID; }
 static int cn_voice(const voice_t *v, int eg)
 {
     return (sl_family(v->engine) == eg && v_sounding(v)) ||
@@ -3983,7 +3991,7 @@ static int cn_find(const synth_t *s, int trk, int eg)   /* the voice of eg to ta
     uint32_t oldest = 0xFFFFFFFFu;
     for (i = 0; i < NVOICE; i++)
         n += cn_voice(&s->v[i], eg);
-    if (n < CN_SLOTS)
+    if (n < (int)sl_n[eg])
         return -1;
     for (i = 0; i < NVOICE; i++) {               /* releasing first (the quietest), then the track's own oldest */
         const voice_t *v = &s->v[i];
@@ -4020,14 +4028,14 @@ static void cn_reserve(synth_t *s, int vi, int trk)
     voice_t *v = &s->v[vi];
     int j, i, eg = sl_family(P(s, trk, TP_ENGINE));
     v->tws_pend = CN_NONE;
-    if (!sl_engine(eg))
+    if (!sl_engine(P(s, trk, TP_ENGINE)))
         return;
     v->tws_eng = (uint8_t)eg;
-    if (sl_family(v->engine) == eg && v_sounding(v) && v->tws < CN_SLOTS) {
+    if (sl_family(v->engine) == eg && v_sounding(v) && v->tws < sl_n[eg]) {
         v->tws_pend = v->tws;
         return;
     }
-    for (j = 0; j < CN_SLOTS; j++) {
+    for (j = 0; j < sl_n[eg]; j++) {
         int used = 0;
         for (i = 0; i < NVOICE && !used; i++)
             used = i != vi && cn_holds(&s->v[i], j, eg);
@@ -4054,7 +4062,7 @@ static int acid_find(const synth_t *s, int trk)  /* the acid voice to take when 
     uint32_t oldest = 0xFFFFFFFFu;
     for (i = 0; i < NVOICE; i++)
         n += acid_voice(&s->v[i]);
-    if (n < NACID)
+    if (n < (int)sl_n[SP_ACID])
         return -1;
     for (i = 0; i < NVOICE; i++) {               /* let go first (the oldest), then the track's own, then the oldest */
         const voice_t *v = &s->v[i];
@@ -4089,11 +4097,11 @@ static void acid_reserve(synth_t *s, int vi, int trk)   /* the slot for an acid 
     v->as_pend = ACID_NONE;
     if (P(s, trk, TP_ENGINE) != EG_ACID)
         return;
-    if (v->engine == EG_ACID && v_sounding(v) && v->as < NACID) {
+    if (v->engine == EG_ACID && v_sounding(v) && v->as < sl_n[SP_ACID]) {
         v->as_pend = v->as;
         return;
     }
-    for (j = 0; j < NACID; j++) {
+    for (j = 0; j < sl_n[SP_ACID]; j++) {
         int used = 0;
         for (i = 0; i < NVOICE && !used; i++)
             used = i != vi && acid_holds(&s->v[i], j);
@@ -4661,8 +4669,131 @@ void synth_duck_trigger(synth_t *s, int src)
         }
 }
 
+/* the voice slots' arena: what cane, tulle, lace and acid take with all of them installed (so no RAM more than the
+ * four pools it replaced), shared out by sl_plan at synth_init (plugins.c's boot has said what is installed by then).
+ * Tulle and acid take theirs as they are made (tulle's grains, acid's two 303s: their sound counts on those numbers),
+ * or nothing without them. Then the pools of cane, lace and each added plugin: each its own of CN_SLOTS slots when
+ * that fits, else the plugins move into lace's (a state of LP_STATE_BYTES or less) or cane's (up to LP_STATE_MAX),
+ * sharing them as they shared lace's before 2027-01; then what is left goes a slot at a time to each pool in turn
+ * (lace, the plugins, cane: NVOICE at most), so an engine uninstalled leaves its RAM to the others' voices */
+#define SL_A(n) (((uint32_t)(n) + 7u) & ~7u)
+#define SL_ARENA (SL_A(CN_SLOTS * sizeof(cn_slot_t)) + SL_A(TL_POOL * sizeof(tl_grain_t)) + \
+                  SL_A(CN_SLOTS * sizeof(lc_slot_t)) + SL_A(NACID * sizeof(bass303_t)))
+#ifdef PLAT_HOST
+static uint64_t sl_arena[SL_ARENA / 8u];
+#else
+static uint64_t sl_arena[SL_ARENA / 8u] __attribute__((section(".pool")));   /* (zeroed at start, as .bss) */
+#endif
+_Static_assert(LP_STATE_BYTES <= sizeof(lc_slot_t) && LP_STATE_MAX <= sizeof(cn_slot_t), "a plugin's state in a slot");
+static uint32_t lp_state_of(int e)              /* an added plugin's state's bytes; 0 none (or more than a slot holds) */
+{
+    const lp_desc_t *d = lp_of(e);
+    const uint32_t n = !d ? 0u : d->state ? d->state : LP_STATE_BYTES;
+    return n <= LP_STATE_MAX ? SL_A(n) : 0u;
+}
+static void sl_plan(void)
+{
+    static const uint8_t ORDER[SP_N - 2] = {SP_LACE, SP_PLUG0, SP_PLUG0 + 1, SP_PLUG0 + 2, SP_PLUG0 + 3, SP_CANE};
+    uint8_t *at = (uint8_t *)sl_arena;
+    uint32_t room = SL_ARENA, sz[SP_N] = {0}, n[SP_N] = {0}, need = 0, grew;
+    uint8_t home[LP_ENGINES];
+    int j;
+    for (j = 0; j < (int)(SL_ARENA / 8u); j++)
+        sl_arena[j] = 0;
+    for (j = 0; j < SP_N; j++) {
+        sl_base[j] = 0;
+        sl_size[j] = 0;
+        sl_n[j] = 0;
+    }
+    for (j = 0; j < NENGINE; j++)
+        sl_of[j] = SP_NONE;
+    tl_mem = 0;
+    tl_ng = 0;
+    if (eg_here(EG_TULLE)) {
+        tl_mem = (tl_grain_t *)(void *)at;
+        tl_ng = TL_POOL;
+        at += SL_A(TL_POOL * sizeof(tl_grain_t));
+        room -= SL_A(TL_POOL * sizeof(tl_grain_t));
+        sl_n[SP_TULLE] = CN_SLOTS;
+        sl_of[EG_TULLE] = SP_TULLE;
+    }
+    if (eg_here(EG_ACID)) {
+        sl_base[SP_ACID] = at;
+        sl_size[SP_ACID] = (uint16_t)sizeof(bass303_t);
+        sl_n[SP_ACID] = NACID;
+        at += SL_A(NACID * sizeof(bass303_t));
+        room -= SL_A(NACID * sizeof(bass303_t));
+        sl_of[EG_ACID] = SP_ACID;
+    }
+    sz[SP_CANE] = eg_here(EG_CANE) ? SL_A(sizeof(cn_slot_t)) : 0u;
+    sz[SP_LACE] = eg_here(EG_LACE) ? SL_A(sizeof(lc_slot_t)) : 0u;
+    for (j = 0; j < LP_ENGINES; j++) {
+        sz[SP_PLUG0 + j] = lp_state_of(LP_ID_FIRST + j);
+        home[j] = (uint8_t)(SP_PLUG0 + j);
+    }
+    for (j = 0; j < SP_N; j++)
+        need += CN_SLOTS * sz[j];
+    if (need > room)                             /* (not all on their own: the plugins into lace's or cane's) */
+        for (j = 0; j < LP_ENGINES; j++) {
+            const uint32_t st = sz[SP_PLUG0 + j];
+            if (!st)
+                continue;
+            home[j] = st <= SL_A(sizeof(lc_slot_t)) ? SP_LACE : SP_CANE;
+            sz[home[j]] = home[j] == SP_LACE ? SL_A(sizeof(lc_slot_t)) : SL_A(sizeof(cn_slot_t));
+            sz[SP_PLUG0 + j] = 0;
+        }
+    for (j = 0; j < SP_N - 2; j++) {             /* CN_SLOTS each (what fits) */
+        const int p = ORDER[j];
+        if (!sz[p])
+            continue;
+        n[p] = room / sz[p] < CN_SLOTS ? room / sz[p] : CN_SLOTS;
+        room -= n[p] * sz[p];
+    }
+    do {                                         /* then a slot at a time, each in turn */
+        grew = 0;
+        for (j = 0; j < SP_N - 2; j++) {
+            const int p = ORDER[j];
+            if (sz[p] && n[p] < NVOICE && room >= sz[p]) {
+                n[p]++;
+                room -= sz[p];
+                grew = 1;
+            }
+        }
+    } while (grew);
+    for (j = 0; j < SP_N - 2; j++) {
+        const int p = ORDER[j];
+        if (!n[p])
+            continue;
+        sl_base[p] = at;
+        sl_size[p] = (uint16_t)sz[p];
+        sl_n[p] = (uint8_t)n[p];
+        at += n[p] * sz[p];
+    }
+    if (sz[SP_CANE])
+        sl_of[EG_CANE] = SP_CANE;
+    if (sz[SP_LACE])
+        sl_of[EG_LACE] = SP_LACE;
+    for (j = 0; j < LP_ENGINES; j++)
+        if (lp_state_of(LP_ID_FIRST + j))
+            sl_of[LP_ID_FIRST + j] = home[j];
+    if (!eg_here(EG_CANE))                       /* (a pool of plugins only: not cane's) */
+        sl_of[EG_CANE] = SP_NONE;
+    if (!eg_here(EG_LACE))
+        sl_of[EG_LACE] = SP_NONE;
+}
+int synth_engine_slots(int e, int *shared)
+{
+    const int p = sl_pool(e);
+    if (shared) {
+        *shared = 0;
+        for (int k = 0; p != SP_NONE && k < NENGINE; k++)
+            *shared |= k != e && sl_of[k] == p;
+    }
+    return p == SP_NONE ? -1 : sl_n[p];
+}
 void synth_init(synth_t *s, uint8_t (*par)[NTP])
 {
+    sl_plan();                                   /* (the voice slots, by what is installed) */
     int i, j;
     uint8_t *b = (uint8_t *)s;
     tl_voices = s->v;                            /* (tulle's grains: whose voice still plays them) */
@@ -6685,7 +6816,7 @@ int synth_slice_at(const synth_t *s, int trk, synth_slice_t *q)
 int synth_tulle_grains(const synth_t *s, int trk, int32_t *pos, uint8_t *lvl, int max)
 {
     int n = 0;
-    for (int k = 0; k < TL_POOL && n < max; k++) {
+    for (int k = 0; k < (int)tl_ng && n < max; k++) {
         const tl_grain_t *g = &tl_mem[k];
         const voice_t *v = &s->v[g->own % NVOICE];
         float w;

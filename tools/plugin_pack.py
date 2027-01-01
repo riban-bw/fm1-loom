@@ -25,8 +25,13 @@ import build  # noqa: E402
 sys.path.insert(0, str(ROOT / "tools"))
 import plugin_presets  # noqa: E402
 
-ABI, MAGIC, HDR, SECTOR, ID_FIRST, ENGINES, NAME_LEN = 1, 0x31584C4C, 48, 0x1000, 15, 4, 12
+ABI, MAGIC, HDR, SECTOR, ALIGN, ID_FIRST, ENGINES, NAME_LEN = 2, 0x32584C4C, 48, 0x1000, 64, 15, 4, 12
+STATE_MAX, STATE_DEF = 3072, 272           # (app/dsp/loomplug.h LP_STATE_MAX, LP_STATE_BYTES)
 AREA_LO, AREA_HI = 0x70000, 0x97000
+# the relocations that hold an address of the plugin's own: a 4-byte word, low byte first, that many bytes into the
+# place the linker names (pi32v2: a data word; a 32-bit move's immediate after its two bytes of opcode)
+WORD_AT = {"R_PI32V2_ABS32": 0, "R_PI32V2_MOV_ABS32": 2}
+DESC_STATE = 104                           # lp_desc_t.state's place (loomplug.h checks it)
 
 
 def xip(off):
@@ -66,7 +71,8 @@ def try_it(src, wav):
 
 
 def link(obj, tmp, off, presets=b""):
-    """-> the image (header and body) linked for flash offset off, the presets (loomplug.h) after its code"""
+    """-> (the image (header and body) linked for flash offset off, the presets (loomplug.h) after its code, its engine,
+    its name, the offsets in it of the words that hold an address of its own)"""
     ld, elf, out = tmp / "p.ld", tmp / "p.elf", tmp / "p.bin"
     ld.write_text(f"""SECTIONS {{
     .img {xip(off) + HDR:#x} : {{ *(.text .text.*) *(.rodata .rodata.*) }}
@@ -75,7 +81,7 @@ def link(obj, tmp, off, presets=b""):
     ASSERT(SIZEOF(.data) + SIZEOF(.bss) == 0, "a plugin has no RAM: no writable global or static variables")
 }}
 """)
-    tool("ld.lld", "-e", "lp_plugin", "-T", ld, "-o", elf, obj)
+    tool("ld.lld", "-e", "lp_plugin", "--emit-relocs", "-T", ld, "-o", elf, obj)
     tool("llvm-objcopy", "-O", "binary", "-j", ".img", elf, out)
     body = out.read_bytes()
     desc = next((int(p[0], 16) for p in (l.split() for l in tool("llvm-nm", elf).splitlines())
@@ -91,13 +97,30 @@ def link(obj, tmp, off, presets=b""):
         raise SystemExit(f"plugin: .engine {engine}: {ID_FIRST}..{ID_FIRST + ENGINES - 1}")
     if not 1 <= len(name) < NAME_LEN or not all(33 <= c < 127 or c == 32 for c in name):
         raise SystemExit(f"plugin: .name: 1..{NAME_LEN - 1} plain characters")
+    state = struct.unpack_from("<H", body, at + DESC_STATE)[0] if at + DESC_STATE + 2 <= len(body) else 0
+    if state > STATE_MAX:
+        raise SystemExit(f"plugin: .state {state}: at most {STATE_MAX} bytes")
+    relocs = []
+    for line in tool("llvm-readelf", "-r", "--wide", elf).splitlines():
+        m = line.split()
+        if len(m) >= 3 and m[2].startswith("R_PI32V2_"):
+            if m[2] in WORD_AT:
+                relocs.append(int(m[0], 16) - xip(off) + WORD_AT[m[2]])
     at = HDR + len(body) if presets else 0
     body += presets
-    head = struct.pack("<8I16s", MAGIC, ABI, engine, off // SECTOR, len(body), zlib.crc32(body), desc, at, name)
-    blob = head + body
-    if any(blob[s + 0xF06:s + 0xF08] == b"AT" for s in range(0, len(blob), SECTOR)):
-        raise SystemExit("plugin: it holds an update record's mark at 0xF06 of a sector: change its code a little")
-    return blob, engine, name.decode()
+    head = struct.pack("<9I12s", MAGIC, ABI, engine, off, len(body), zlib.crc32(body), desc, at, 0xFFFFFFFF, name)
+    return head + body, engine, name.decode(), sorted(relocs)
+
+
+def relocate(blob, relocs, base, at):
+    """the image linked for flash offset base, moved to at (what the installers do: app/web/plugins/plugins.js)"""
+    d, out = at - base, bytearray(blob)
+    for r in relocs:
+        struct.pack_into("<I", out, r, (struct.unpack_from("<I", out, r)[0] + d) & 0xFFFFFFFF)
+    struct.pack_into("<I", out, 12, at)
+    struct.pack_into("<I", out, 24, struct.unpack_from("<I", out, 24)[0] + d)
+    struct.pack_into("<I", out, 20, zlib.crc32(bytes(out[HDR:])))
+    return bytes(out)
 
 
 def pack(folder, out=None, wav=None, check=True):
@@ -116,20 +139,20 @@ def pack(folder, out=None, wav=None, check=True):
         tool("clang", "-target", "pi32v2", f"-mcpu={build.CPU}", "-Os", "-ffp-contract=off", "-fno-builtin",
              "-fno-common", "-ffunction-sections", "-fdata-sections", "-Wall", "-Wno-unused-function",
              f"-I{ROOT / 'app' / 'dsp'}", f"-I{ROOT / 'base' / 'include'}", "-c", src, "-o", obj)
-        images, engine, name = [], None, None
-        first = AREA_LO // SECTOR
-        size = len(link(obj, tmp, AREA_LO, presets)[0])
-        sectors = (size + SECTOR - 1) // SECTOR
-        for s in range(first, AREA_HI // SECTOR - sectors + 1):
-            blob, engine, name = link(obj, tmp, s * SECTOR, presets)
-            if len(blob) != size:
-                raise SystemExit("plugin: its size depends on where it is linked")
-            images.append(blob)
+        blob, engine, name, relocs = link(obj, tmp, AREA_LO, presets)
+        # its relocations checked: moved to other places, it is what the linker makes there, byte for byte
+        for at in (AREA_LO + 0x1040, AREA_HI - ALIGN * ((len(blob) + ALIGN - 1) // ALIGN), AREA_LO + 0x12345 // ALIGN * ALIGN):
+            there = link(obj, tmp, at, presets)[0]
+            if relocate(blob, relocs, AREA_LO, at) != there:
+                raise SystemExit(f"plugin: moved to {at:#x} it differs from its link there (an address the "
+                                 "relocations miss: a kind of reference tools/plugin_pack.py does not know)")
+    size = len(blob)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("index.txt", f"lplug 1\nabi {ABI}\nengine {engine}\nname {name}\nsize {size}\n"
-                                f"sectors {first} {len(images)}\npresets {presets[0] if presets else 0}\n")
-        z.writestr("images.bin", b"".join(images))
-    print(f"plugin   {out}  {name}: engine {engine}, {size} B ({sectors * SECTOR // 1024} KB of flash), "
+        z.writestr("index.txt", f"lplug 2\nabi {ABI}\nengine {engine}\nname {name}\nsize {size}\n"
+                                f"base {AREA_LO}\npresets {presets[0] if presets else 0}\n")
+        z.writestr("image.bin", blob)
+        z.writestr("relocs.bin", struct.pack(f"<{len(relocs)}I", *relocs))
+    print(f"plugin   {out}  {name}: engine {engine}, {size} B of flash ({len(relocs)} relocations), "
           f"{presets[0] if presets else 0} presets")
     return out
 

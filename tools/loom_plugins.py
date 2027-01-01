@@ -11,22 +11,27 @@
 
 The pack comes from the same ./build.sh as the firmware on the FM-1: they carry the same build id. A .lplug file
 needs no pack: it runs on any firmware with the same plugin interface. "all" means the pack's plugins.
-An installed engine plays after the FM-1 is switched off and on; an uninstalled one stops at once.
+An installed engine plays after the FM-1 is switched off and on; an uninstalled one stops at once. Uninstalling
+keeps a plugin's bytes until their space is wanted, so the build's plugins come back at once; an added plugin goes
+where there is room (anywhere in the plugins' area, sharing sectors), first above what a firmware update writes.
 Needs mido and a backend (pip install mido python-rtmidi)."""
 import argparse
+import struct
 import sys
 import zipfile
+import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from loom_samples import Link, pack7  # noqa: E402
 
 INFO, ERASE, WRITE, END = 48, 49, 50, 51
-XINFO, XERASE, XWRITE, XEND = 52, 53, 54, 55
+XINFO, XERASE, XWRITE, XMAP, XREMOVE = 52, 53, 54, 56, 57
 SECTOR = 0x1000
+NEED_ERASE = 7
 ALIASES = {"cane": "braids", "voile": "braids", "slice": "sample", "drum": "kit", "drums": "kit"}
-RC = {1: "size or offset", 2: "erase failed", 3: "write failed", 4: "plugin in use",
-      5: "an added plugin is in its space: uninstall that first", 6: "the written data is wrong"}
+RC = {1: "size or offset", 2: "erase failed", 3: "write failed", 4: "another plugin is there",
+      6: "the written data is wrong", 7: "the flash there is not erased"}
 
 
 def read_pack(path):
@@ -46,14 +51,14 @@ def num(a):
 
 
 def info(link):
-    """-> (number of plugins, build id, running mask, mask in the flash)"""
+    """-> (number of plugins, build id, running mask, mask there in the flash, mask whole there but removed)"""
     try:
         r = link.req(INFO, [], 5.0)
     except TimeoutError:
         sys.exit("no answer: is the FM-1 running a LOOM-8 build with plugins?")
-    if len(r) < 10:
-        sys.exit("this firmware has no plugin support")
-    return r[0], num(r[1:6]), num(r[6:8]), num(r[8:10])
+    if len(r) < 12:
+        sys.exit("this firmware has no plugin support (or an older kind: install this build's firmware)")
+    return r[0], num(r[1:6]), num(r[6:8]), num(r[8:10]), num(r[10:12])
 
 
 def check(r, what):
@@ -61,80 +66,205 @@ def check(r, what):
         sys.exit(f"{what} failed ({RC.get(r[-1], r[-1]) if r else 'no answer'})")
 
 
-def install(link, k, name, image):
-    check(link.req(ERASE, [k], 10.0), f"{name}: erase")
-    for off in [*range(256, len(image), 256), 0]:
-        args = [k, off & 0x7F, off >> 7 & 0x7F, off >> 14 & 0x7F] + pack7(image[off:off + 256])
-        check(link.req(WRITE, args, 5.0), f"{name}: write at {off:#x}")
-    check(link.req(END, [k], 10.0), f"{name}: check")
-
-
-def read_lplug(path):
-    """a .lplug file (tools/plugin_pack.py) -> {abi, engine, name, size, first, images}"""
-    with zipfile.ZipFile(path) as z:
-        f = dict(line.split(" ", 1) for line in z.read("index.txt").decode().splitlines())
-        blob = z.read("images.bin")
-    if f.get("lplug") != "1":
-        raise ValueError(f"{path}: not a plugin file")
-    size = int(f["size"])
-    first, count = map(int, f["sectors"].split())
-    if len(blob) != size * count:
-        raise ValueError(f"{path}: cut short")
-    return {"abi": int(f["abi"]), "engine": int(f["engine"]), "name": f["name"], "size": size, "first": first,
-            "images": [blob[i * size:(i + 1) * size] for i in range(count)]}
-
-
-def added(link):
-    """-> (abi, the area's first flash sector, its map [0 free, 1 built, 2 added], [added plugins]); None: a
-    firmware without added plugins"""
+def area(link):
+    """-> what the plugins' area holds (app/plugins.c PL_XINFO, PL_XMAP): {abi, align, units, lo (its flash offset),
+    end (where the firmware's plugins end: a firmware update writes up to there), plugs: [{kind (1 the build's, 2
+    added), id (its index or engine), at (area offset), size, live, running, whole, crc, name}], erased: [a unit's
+    bytes all erased]}; None: a firmware without that"""
     try:
         r = link.req(XINFO, [], 5.0)
     except TimeoutError:
         return None
-    if len(r) < 5 or len(r) < 5 + r[1]:
+    if len(r) < 7:
         return None
-    n = r[1]
-    lo, areas, plugs = num(r[2:4]), r[4:4 + n], []
-    a = 5 + n
-    for _ in range(r[4 + n]):
-        engine, s, sectors, running = r[a:a + 4]
-        name = bytes(r[a + 4:a + 15]).split(b"\0")[0].decode("ascii", "replace")
-        plugs.append({"engine": engine, "sector": s, "sectors": sectors, "running": bool(running), "name": name})
-        a += 15
-    return r[0], lo, areas, plugs
+    align = r[1] * 16
+    a, plugs = 7, []
+    for _ in range(r[6]):
+        if len(r) < a + 13:
+            return None
+        p = {"kind": r[a], "id": r[a + 1], "at": num(r[a + 2:a + 4]) * align, "size": num(r[a + 4:a + 7]),
+             "live": bool(r[a + 7] & 1), "running": bool(r[a + 7] & 2), "whole": bool(r[a + 7] & 4),
+             "crc": num(r[a + 8:a + 13]), "name": None}
+        a += 13
+        if p["kind"] == 2:
+            p["name"] = bytes(r[a:a + 11]).split(b"\0")[0].decode("ascii", "replace")
+            a += 11
+        plugs.append(p)
+    m = link.req(XMAP, [], 5.0)
+    units = num(m[:2])
+    erased = [bool(b >> j & 1) for b in m[2:] for j in range(7)][:units]
+    if units != num(r[2:4]) or len(erased) != units:
+        return None
+    end = max([p["at"] + p["size"] for p in plugs if p["kind"] == 1] + [0])
+    return {"abi": r[0], "align": align, "units": units, "lo": num(r[4:6]) * SECTOR, "end": -(-end // align) * align,
+            "plugs": plugs, "erased": erased}
+
+
+def write(link, image, req, what):
+    """image in pages of 256, its header's last (so it is whole there only once all of it is): 0, or NEED_ERASE"""
+    for off in [*range(256, len(image), 256), 0]:
+        r = req(off, pack7(image[off:off + 256]))
+        if r and r[-1] == NEED_ERASE:
+            return NEED_ERASE
+        check(r, f"{what}: write at {off:#x}")
+    return 0
+
+
+def erase(link, sectors, what):
+    """the area's sectors, in runs"""
+    sectors = sorted(set(sectors))
+    while sectors:
+        n = 1
+        while n < len(sectors) and sectors[n] == sectors[0] + n and n < 127:
+            n += 1
+        check(link.req(XERASE, [sectors[0], n], 30.0), f"{what}: erase")
+        sectors = sectors[n:]
+
+
+def sectors_of(lo, hi):
+    return range(lo // SECTOR, (hi - 1) // SECTOR + 1)
+
+
+def fw_write(link, k, image):
+    return write(link, image, lambda off, data: link.req(WRITE, [k, off & 0x7F, off >> 7 & 0x7F, off >> 14 & 0x7F] + data,
+                                                          5.0), f"plugin {k}")
+
+
+def install(link, k, name, image, images=None):
+    """the build's plugin k: over its own bytes if they are still there (written again, then taken back: no erase),
+    else its sectors erased first, with the build's plugins beside it in them written again (images: k -> image)"""
+    if not fw_write(link, k, image) and link.req(END, [k], 10.0)[-1] == 0:
+        return []
+    a = area(link)
+    me = next(p for p in a["plugs"] if p["kind"] == 1 and p["id"] == k)
+    secs = set(sectors_of(me["at"], me["at"] + len(image)))
+    near = [p for p in a["plugs"] if p["live"] and not (p["kind"] == 1 and p["id"] == k) and
+            secs & set(sectors_of(p["at"], p["at"] + p["size"]))]
+    for p in near:
+        if p["kind"] == 2:
+            sys.exit(f"{name}: {p['name']} is in its space: uninstall {p['name']}, install {name}, then "
+                     f"{p['name']} again")
+        if not images or p["id"] not in images:
+            sys.exit(f"{name}: needs its sectors erased, and plugin {p['id']} shares them")
+    for p in near:
+        check(link.req(ERASE, [p["id"]], 10.0), f"{name}: make room")
+    erase(link, secs, name)
+    if fw_write(link, k, image):
+        sys.exit(f"{name}: not erased after an erase")
+    check(link.req(END, [k], 10.0), f"{name}: check")
+    for p in near:
+        if fw_write(link, p["id"], images[p["id"]]):
+            sys.exit(f"plugin {p['id']}: not erased after an erase")
+        check(link.req(END, [p["id"]], 10.0), f"plugin {p['id']}: check")
+    return [p["id"] for p in near]
+
+
+def read_lplug(path):
+    """a .lplug file (tools/plugin_pack.py) -> {abi, engine, name, size, base, image, relocs}"""
+    with zipfile.ZipFile(path) as z:
+        f = dict(line.split(" ", 1) for line in z.read("index.txt").decode().splitlines())
+        if f.get("lplug") != "2":
+            raise ValueError(f"{path}: not a plugin file of this kind (build it again: tools/plugin_pack.py)")
+        blob, rel = z.read("image.bin"), z.read("relocs.bin")
+    if len(blob) != int(f["size"]) or len(rel) % 4:
+        raise ValueError(f"{path}: cut short")
+    return {"abi": int(f["abi"]), "engine": int(f["engine"]), "name": f["name"], "size": len(blob),
+            "base": int(f["base"]), "image": blob, "relocs": list(struct.unpack(f"<{len(rel) // 4}I", rel))}
+
+
+def relocate(plug, at):
+    """its image for flash offset at (tools/plugin_pack.py relocate)"""
+    d, out = at - plug["base"], bytearray(plug["image"])
+    for r in plug["relocs"]:
+        struct.pack_into("<I", out, r, (struct.unpack_from("<I", out, r)[0] + d) & 0xFFFFFFFF)
+    struct.pack_into("<I", out, 12, at)
+    struct.pack_into("<I", out, 24, (struct.unpack_from("<I", out, 24)[0] + d) & 0xFFFFFFFF)
+    struct.pack_into("<I", out, 20, zlib.crc32(bytes(out[48:])))
+    return bytes(out)
+
+
+def marked(image, off):
+    """it would put an update record's mark ("AT" at 0xF06 of a sector) at area offset off"""
+    return any(image[p - off:p - off + 2] == b"AT" for p in range(off - off % SECTOR + 0xF06, off + len(image) - 1, SECTOR)
+               if p >= off)
+
+
+def place(plug, a):
+    """-> (area offset, its image there, the sectors to erase first) or None: no room. Where the flash is erased, or
+    in sectors no plugin that is there has bytes in; first above what a firmware update writes, then where a removed
+    plugin of the build's is not (it comes back without a write), then with the fewest erases, then the highest"""
+    align, spu, units = a["align"], SECTOR // a["align"], a["units"]
+    m = -(-plug["size"] // align)
+    live = [(p["at"], p["at"] + p["size"]) for p in a["plugs"] if p["live"]]
+    kept = [(p["at"], p["at"] + p["size"]) for p in a["plugs"] if p["kind"] == 1 and p["whole"] and not p["live"]]
+    taken = {s for lo, hi in live for s in sectors_of(lo, hi)}
+    er = a["erased"]
+    ok = [er[u] or u // spu not in taken for u in range(units)]
+    safe = -(-a["end"] // SECTOR) * SECTOR
+    cands = []
+    for u in range(units - m, -1, -1):
+        if not all(ok[u:u + m]):
+            continue
+        lo, hi = u * align, u * align + plug["size"]
+        wipes = sum(1 for k0, k1 in kept if k0 < hi and k1 > lo)
+        erases = {x // spu for x in range(u, u + m) if not er[x]}
+        cands.append(((lo >= safe, -wipes, -len(erases), u), lo, erases))
+    for _, lo, erases in sorted(cands, reverse=True):
+        image = relocate(plug, a["lo"] + lo)
+        if not marked(image, lo):
+            return lo, image, erases
+    return None
+
+
+def free_kb(a):
+    live = [(p["at"], p["at"] + p["size"]) for p in a["plugs"] if p["live"]]
+    taken = {s for lo, hi in live for s in sectors_of(lo, hi)}
+    spu = SECTOR // a["align"]
+    return sum(1 for u in range(a["units"]) if a["erased"][u] or u // spu not in taken) * a["align"] // 1024
+
+
+def added(link):
+    """the added plugins that are there: [{engine, name, at, size, running}]; None: a firmware without them"""
+    a = area(link)
+    return None if a is None else [{"engine": p["id"], "name": p["name"], "at": p["at"], "size": p["size"],
+                                    "running": p["running"]} for p in a["plugs"] if p["kind"] == 2]
 
 
 def add(link, plug):
-    """install a .lplug: into the highest free sectors (above what a firmware update writes)"""
+    """install a .lplug where place() says"""
     name = plug["name"]
-    got = added(link)
-    if got is None:
+    a = area(link)
+    if a is None:
         sys.exit("no answer: is the FM-1 running a LOOM-8 build that takes added plugins?")
-    abi, lo, area, plugs = got
-    if abi != plug["abi"]:
-        sys.exit(f"{name}: built for plugin interface {plug['abi']}, the firmware has {abi}: build it again")
-    old = next((p for p in plugs if p["engine"] == plug["engine"]), None)
-    if old and old["name"] != name:
-        sys.exit(f"{name}: engine number {plug['engine']} is taken by {old['name']}: uninstall that first")
-    need = (plug["size"] + SECTOR - 1) // SECTOR
-    free = [x == 0 or bool(old) and old["sector"] <= i < old["sector"] + old["sectors"] for i, x in enumerate(area)]
-    at = next((s for s in range(len(area) - need, -1, -1)
-               if all(free[s:s + need]) and 0 <= lo + s - plug["first"] < len(plug["images"])), None)
-    if at is None:
-        sys.exit(f"{name}: no room: it needs {need * 4} KB in one piece and {sum(free) * 4} KB are free: "
+    if a["abi"] != plug["abi"]:
+        sys.exit(f"{name}: built for plugin interface {plug['abi']}, the firmware has {a['abi']}: build it again")
+    old = [p for p in a["plugs"] if p["kind"] == 2 and p["id"] == plug["engine"]]
+    taken = next((p for p in old if p["name"] != name), None)
+    if taken:
+        sys.exit(f"{name}: engine number {plug['engine']} is taken by {taken['name']}: uninstall that first")
+    for p in old:
+        check(link.req(XREMOVE, [p["at"] // a["align"] & 0x7F, p["at"] // a["align"] >> 7], 10.0),
+              f"{name}: remove the old one")
+    a = area(link) if old else a
+    got = place(plug, a)
+    if got is None:
+        sys.exit(f"{name}: no room: it needs {plug['size'] / 1024:.1f} KB in one piece and {free_kb(a)} KB are free: "
                  "uninstall a plugin")
-    image = plug["images"][lo + at - plug["first"]]
-    if old:
-        check(link.req(XERASE, [old["sector"], 0], 10.0), f"{name}: remove the old one")
-    check(link.req(XERASE, [at, need], 20.0), f"{name}: erase")
-    for off in [*range(256, len(image), 256), 0]:
-        args = [at, off & 0x7F, off >> 7 & 0x7F, off >> 14 & 0x7F] + pack7(image[off:off + 256])
-        check(link.req(XWRITE, args, 5.0), f"{name}: write at {off:#x}")
-    check(link.req(XEND, [at], 10.0), f"{name}: check")
+    at, image, erases = got
+    if erases:
+        erase(link, erases, name)
+    if write(link, image, lambda off, data: link.req(XWRITE, [(at + off) & 0x7F, (at + off) >> 7 & 0x7F,
+                                                              (at + off) >> 14 & 0x7F] + data, 5.0), name):
+        sys.exit(f"{name}: not erased where it goes")
+    got = area(link)                           # (listed once it is whole and its CRC right)
+    if not got or not any(p["kind"] == 2 and p["at"] == at and p["id"] == plug["engine"] for p in got["plugs"]):
+        sys.exit(f"{name}: check: it is not whole where it was written")
+    return at
 
 
-def remove(link, plugin):
-    check(link.req(XERASE, [plugin["sector"], 0], 10.0), f"{plugin['name']}: uninstall")
+def remove(link, plugin, align=64):
+    u = plugin["at"] // align
+    check(link.req(XREMOVE, [u & 0x7F, u >> 7], 10.0), f"{plugin['name']}: uninstall")
 
 
 def pick(words, plugs):
@@ -157,17 +287,17 @@ def run(link, command, words, pack):
     words = [w for w in words if w not in files]
     if files and command != "install":
         sys.exit("uninstall a plugin by its name, not its file")
-    got = added(link)
-    extra = got[3] if got else []
-    if command == "list" and got:
+    a = area(link)
+    extra = [p for p in a["plugs"] if p["kind"] == 2] if a else []
+    if command == "list" and a:
         for p in extra:
             state = "installed" if p["running"] else "installed, plays after a restart"
-            print(f"{p['name']:9} {p['sectors'] * 4:5} KB  {state:33} added, engine {p['engine']}")
-        print(f"free for added plugins: {got[2].count(0) * 4} KB")
+            print(f"{p['name']:9} {p['size'] / 1024:5.1f} KB  {state:33} added, engine {p['id']}")
+        print(f"free for added plugins: {free_kb(a)} KB")
     if command == "uninstall":
         gone = [p for p in extra if p["name"] in words]
         for p in gone:
-            remove(link, p)
+            remove(link, p, a["align"])
             print(f"{p['name']}: uninstalled")
         words = [w for w in words if w not in {p["name"] for p in gone}]
         if gone and not words:
@@ -188,25 +318,29 @@ def run(link, command, words, pack):
         sys.exit(f"{command}: no plugin pack (./build.sh makes it) for {' '.join(words) or 'nothing'}: "
                  "name an added plugin or a .lplug file")
     build, plugs = pack
-    count, on_device, running, stored = info(link)
+    count, on_device, running, stored, kept = info(link)
     if on_device != build or count != len(plugs):
         sys.exit(f"the FM-1's firmware (build {on_device:08X}) is not this pack's (build {build:08X}): "
                  "install the loom.fwsc built with the pack first")
     if command == "list":
         for k, name, image, engines in plugs:
             state = ("installed" if running >> k & stored >> k & 1 else
-                     "installed, plays after a restart" if stored >> k & 1 else "not installed")
+                     "installed, plays after a restart" if stored >> k & 1 else
+                     "not installed (its flash kept: installs at once)" if kept >> k & 1 else "not installed")
             print(f"{name:9} {len(image) / 1024:5.1f} KB  {state:33} {engines}")
         return
     if not words:
         sys.exit(f"{command}: name the plugins, or all")
+    images = {k: image for k, _, image, _ in plugs}
     for k, name, image, _ in pick(words, plugs):
         if command == "install":
             if running >> k & stored >> k & 1:
                 print(f"{name}: already installed")
                 continue
-            install(link, k, name, image)
-            print(f"{name}: installed")
+            again = install(link, k, name, image, images)
+            print(f"{name}: installed" + (f" (and {', '.join(plugs[j][1] for j in again)} written again beside it)"
+                                          if again else ""))
+            _, _, running, stored, kept = info(link)
         elif not (running | stored) >> k & 1:
             print(f"{name}: not installed")
         else:

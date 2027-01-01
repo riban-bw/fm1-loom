@@ -441,7 +441,7 @@ Press **EDIT** to see a track's sound, and turn **PRESETS** to go through the pr
 
 What makes the sound is called an engine, and every track can use any of them. To change it, hold **EDIT** and turn **ALGORITHM**. You can also press **SEL** and use the ENGINE row.
 
-LOOM-8 has nine synth engines (knit, rayon, jacquard, bellows, tartan, cane, lace, voile and acid), three that play samples (sample, slice and tulle), a drum kit, and midi for playing other instruments. 176 presets come with it. More engines, such as grand, are plugins you add (Grand, below).
+LOOM-8 has nine synth engines (knit, rayon, jacquard, bellows, tartan, cane, lace, voile and acid), three that play samples (sample, slice and tulle), a drum kit, and midi for playing other instruments. 176 presets come with it. More engines, grand, tonewheel, pipes and vz, are plugins you add (Grand and the sections after it, below).
 
 The **SEL** list on the sound pages has the rest:
 
@@ -578,7 +578,7 @@ Lace is a resonator. Something strikes, blows or bows an object, and the object 
 | Engine | MATERIAL is what rings: bar, marimba, church, glass, plate, string, wood, gong or bowl. BRIGHT sets its overtones, DAMP how fast it dies away, and POSITION where it's struck |
 | Exciter | EXCITER chooses a mallet, noise or a bow, and HARDNESS how hard it is. STRETCH makes the overtones more glassy or metallic, and SPREAD widens them |
 
-Lace rings during the release, so give its amp envelope a long one. It can play five notes at once, shared with added plugins such as grand.
+Lace rings during the release, so give its amp envelope a long one. It can play five notes at once, shared with added plugins such as grand while every engine is installed. Uninstall engines you don't use on the plugins page (cane and voile free the most) and lace and each added plugin get up to sixteen of their own.
 
 ### Grand
 
@@ -596,6 +596,47 @@ Grand is a plugin, not part of the firmware. Install it on the plugins page: con
 The **Strings** page has DETUNE (honky-tonk), STRETCH (the upper partials sharp or flat), BODY (the fundamental) and VEL (how much playing harder brightens the note).
 
 At most five notes sound at once, and grand shares those five with lace.
+
+### Tonewheel
+
+A tonewheel organ with nine drawbars, percussion and key click, based on [setBfree](https://github.com/pantherb/setBfree). Each drawbar sounds its wheel, a sine, and the top notes fold back as the real organ's wiring does. Install it on the plugins page, as grand. Eight presets come with it (gospel 888, jazz 838 and others, named by their drawbars).
+
+| Knob | What it does |
+| --- | --- |
+| 16' | The sub-octave drawbar |
+| 5 1/3' | The fifth above it |
+| 8' | The note itself |
+| 4' | The octave |
+
+The **Upper** page has 2 2/3', 2', TOP (the 1 3/5', 1 1/3' and 1' drawbars together) and PERC. Each drawbar moves in nine steps, 0 to 8, as on the organ. PERC is off at 0, then the 4' (second harmonic) fast, the 2 2/3' (third) fast, and the third slow: it sounds when a key goes down, takes the 1' drawbar and makes the others a little quieter, as the real one does. Give the amp envelope a short attack and release and full sustain. Vibrato and the rotary speaker are effects: put univibe, chorus or tremolo on the track.
+
+### Pipes
+
+A pipe organ of six stops, based on [Aeolus](https://github.com/SimulPiscator/aeolus). Each pipe is built from harmonics that speak one after another, with the pitch rising into tune as the pipe speaks and a little unsteadiness from the wind. Install it on the plugins page. Eight presets come with it, from a principal to the full organ (pleno).
+
+| Knob | What it does |
+| --- | --- |
+| PRINCIPAL | The principal 8', the organ's own sound |
+| FLUTE | A stopped flute 8': soft and hollow |
+| OCTAVE | The principal 4', an octave up |
+| MIXTURE | High ranks that make the sound bright and big, breaking back an octave from C5 up |
+
+The **Stops** page has BOURDON (a stopped 16', an octave below), TRUMPET (a reed 8'), ATTACK (how slowly the pipes speak) and WIND (the pitch's wander and a breath of air). A church sounds big because of its room: send the track to the reverb.
+
+### VZ
+
+Interactive phase distortion, as on the Casio VZ-1, based on [vz-riban](https://github.com/riban-bw/vz-riban). A modulator, a sine, shapes a carrier, one of eight waves, by mixing with it, ring-modulating it or bending its phase. A second line, slightly detuned, plays beside the first. Install it on the plugins page. Eight presets come with it.
+
+| Knob | What it does |
+| --- | --- |
+| WAVE | The carrier: sine, saw 1 to 5 (each brighter), noise 1 and noise 2 |
+| MODE | How the modulator joins it: mix, ring or phase |
+| DEPTH | The modulator's level |
+| RATIO | The modulator's pitch, up to three octaves over the note |
+
+The **Env** page has DECAY (how fast the modulator dies away, so the sound darkens: 0 holds it), DETUNE (the second line's, up to 50 cents), LINE B (the second line's level: 0 off) and VEL (how much playing softly takes off the modulator).
+
+Tonewheel, pipes and vz each play five notes at once while every engine is installed, sharing with lace (tonewheel and vz) or cane (pipes). Uninstall engines you don't use and they get more.
 
 ### Voile
 

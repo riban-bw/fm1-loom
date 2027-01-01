@@ -2,7 +2,8 @@
 # grand's presets (tools/plugin_presets.py packs them into grand.lplug; recipes as tools/presets/lib.py says). knobs:
 # bright, damp (64: the model's ring), hardness
 # (the hammer), width. x = (detune, stretch, body, vel): honky-tonk, the upper partials (64: the model's), the
-# fundamental, velocity to brightness. At most five grand and lace voices sound at once (lace's slots).
+# fundamental, velocity to brightness. Its voices play from the voice slots: lace's five, shared, with every engine
+# installed; its own (up to 16) when others leave room (PLUGINS.md, How many voices).
 from lib import P
 
 # The first: its sound when the engine is chosen

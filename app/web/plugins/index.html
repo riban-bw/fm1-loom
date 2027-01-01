@@ -68,6 +68,10 @@
   </div>
   <p class="small">A newly installed engine appears after you switch the FM-1 off and on. A removed one stops at once. A
     track that uses a missing engine keeps its settings and is silent. The FM-1's sound may stutter while it writes.</p>
+  <p class="small">The engines share the flash and the RAM for their voices. Removing one keeps its bytes until another
+    plugin needs the space, so putting it back is quick. Added plugins go where there is room, first above what a
+    firmware update rewrites: one that had to go lower (in space a removed engine left) is erased by the next firmware
+    update, and you install it again here. The more engines you remove, the more voices the others may play at once.</p>
   <p class="small">The engines in the first list only work with the firmware they were built with. <span id="packnote"></span>
     <label>Use another plugin pack (loom.plugins): <input type="file" id="packfile" accept=".plugins,.zip"></label></p>
 </main>
@@ -124,7 +128,7 @@ function renderAdded() {
     b.onclick = () => work(() => addOne(p));
     const file = Object.assign(document.createElement("a"), { textContent: `${p.name}.lplug`, download: `${p.name}.lplug`,
       href: URL.createObjectURL(new Blob([p.bytes])) });
-    const facts = span("facts", `engine ${p.engine} · ${Math.ceil(p.size / 4096) * 4} KB · ` +
+    const facts = span("facts", `engine ${p.engine} · ${(p.size / 1024).toFixed(1)} KB · ` +
                        (p.presets ? `${p.presets} preset${p.presets > 1 ? "s" : ""} · ` : ""));
     facts.append(file);
     li.append(span("name", p.name), facts, span("state", extra ? "Not installed" : ""), b);
@@ -141,12 +145,12 @@ function renderAdded() {
       await removeAdded(link, p);
       say(`Removed ${p.name}.`);
     });
-    li.append(span("name", p.name), span("facts", `engine ${p.engine} · ${p.sectors * 4} KB`),
+    li.append(span("name", p.name), span("facts", `engine ${p.engine} · ${(p.size / 1024).toFixed(1)} KB`),
               span("state", p.running ? "Installed" : "Installed: restart the FM-1"), b);
     $("added").append(li);
   }
   if (extra && !extra.plugs.length) $("added").append(Object.assign(document.createElement("li"), { textContent: "None yet." }));
-  $("free").textContent = extra ? `${extra.area.filter((x) => x === 0).length * 4} KB free for them.`
+  $("free").textContent = extra ? `${extra.free} KB free for them.`
     : info ? "This firmware takes no added plugins." : "Connect first.";
   $("plugfile").disabled = busy || !extra;
 }
@@ -204,7 +208,8 @@ async function install(plugs) {
   let done = 0;
   for (const p of plugs.filter((p) => !stored(p))) {
     say(`Installing ${p.name}…`);
-    await installPlugin(link, p, (f) => { bar.value = (done + f) / plugs.length; });
+    const again = await installPlugin(link, p, (f) => { bar.value = (done + f) / plugs.length; }, pack.plugs);
+    if (again.length) say(`Installed ${p.name}, and ${again.join(", ")} again beside it.`);
     done++;
   }
   say("Done. Switch the FM-1 off and on to use what you installed.");

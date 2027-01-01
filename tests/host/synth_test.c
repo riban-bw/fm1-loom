@@ -30,6 +30,15 @@
 #define LP_SYMBOL grand_plugin                 /* grand, an added plugin (plugins/grand), built into the test */
 #include "../../plugins/grand/grand.c"
 #include "grand_presets.h"                     /* its presets as its file brings them (tools/plugin_presets.py) */
+#undef LP_SYMBOL
+#define LP_SYMBOL tonewheel_plugin             /* and the other added plugins (plugins/tonewheel, pipes, vz) */
+#include "../../plugins/tonewheel/tonewheel.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL pipes_plugin
+#include "../../plugins/pipes/pipes.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL vz_plugin
+#include "../../plugins/vz/vz.c"
 #define slot_room(s, t, q) (!synth_slot_wait(s, (t) * 2 + (q)))   /* track t's slot q has its memory */
 /* the character's types (slot 1's dirt and color, the catalog's numbers: CT_EF) */
 enum { CT_OFF, CT_DRIVE, CT_FOLD, CT_CRUSH, CT_RING, CT_TILT, CT_TAPE, CT_SAMPLER, NCT };
@@ -3251,6 +3260,75 @@ static void grand_tests(void)
           synth_voices_used(S) >= 1);
     check("grand: its pages' names", !strcmp(tp_info(TP_E1, EG_PLUG0)->name, "bright") &&
           !strcmp(tp_info(TP_X1, EG_PLUG0)->name, "detune") && !strcmp(tp_info(TP_X4, EG_PLUG0)->name, "vel"));
+    {   /* the voice slots (synth.c sl_plan): shared out by what is installed */
+        const uint32_t all = synth_plugins;
+        int sh = 0, ok;
+        synth_init(S, par);
+        ok = synth_engine_slots(EG_CANE, 0) == CN_SLOTS && synth_engine_slots(EG_TULLE, 0) == CN_SLOTS &&
+             synth_engine_slots(EG_LACE, &sh) == CN_SLOTS && sh && synth_engine_slots(EG_PLUG0, 0) == CN_SLOTS &&
+             synth_engine_slots(EG_ACID, 0) == NACID && synth_engine_slots(EG_KNIT, 0) == -1 &&
+             synth_engine_slots(EG_PLUG0 + 1, 0) == -1;
+        check("slots: everything installed, grand shares lace's five", ok);
+        synth_plugins = all & ~(1u << PL_BRAIDS);
+        synth_init(S, par);
+        ok = synth_engine_slots(EG_CANE, 0) == -1 && synth_engine_slots(EG_LACE, &sh) == NVOICE && !sh &&
+             synth_engine_slots(EG_PLUG0, &sh) == NVOICE && !sh && synth_engine_slots(EG_TULLE, 0) == CN_SLOTS;
+        check("slots: braids out, lace and grand have sixteen each", ok);
+        char_sound(EG_PLUG0, CT_OFF, 0, 64, 127);
+        sound_default(par[1], EG_PLUG0);
+        synth_init(S, par);
+        for (int k = 0; k < 4; k++) {
+            synth_note_on(S, 0, 48 + 4 * k, 100, 0, (uint32_t)(1 + k));
+            synth_note_on(S, 1, 60 + 3 * k, 100, 0, (uint32_t)(10 + k));
+        }
+        for (int b = 0; b < 8; b++)
+            block(N, &finite);
+        printf("    slots: grand on two tracks, braids out: %d voices\n", synth_voices_used(S));
+        check("slots: and it plays more than five voices", finite && synth_voices_used(S) == 8);
+        synth_plugins = all & ~(1u << PL_TULLE | 1u << PL_ACID | 1u << PL_LACE);
+        synth_init(S, par);
+        ok = synth_engine_slots(EG_TULLE, 0) == -1 && synth_engine_slots(EG_ACID, 0) == -1 &&
+             synth_engine_slots(EG_LACE, 0) == -1 && synth_engine_slots(EG_PLUG0, &sh) == NVOICE && !sh &&
+             synth_engine_slots(EG_CANE, 0) > CN_SLOTS;
+        printf("    slots: tulle, acid and lace out: grand %d, cane %d\n", synth_engine_slots(EG_PLUG0, 0), synth_engine_slots(EG_CANE, 0));
+        check("slots: tulle, acid and lace out, their RAM to grand's and cane's", ok);
+        synth_plugins = all;
+        synth_init(S, par);
+        sound_default(par[1], EG_LACE);
+    }
+    {   /* all four added plugins at once: pipes' state (over lace's slot) in cane's pool, each playing on a track */
+        static const lp_desc_t *const ADD[3] = {&tonewheel_plugin, &pipes_plugin, &vz_plugin};
+        static uint8_t keep[4][sizeof par[0]];
+        float rms;
+        int sh = 0, ok;
+        memcpy(keep, par, sizeof keep);
+        for (int j = 0; j < 3; j++)
+            synth_plugin_set(EG_PLUG0 + 1 + j, ADD[j]);
+        for (int t = 0; t < 4; t++) {
+            char_sound(EG_PLUG0 + t, CT_OFF, 0, 64, 127);
+            sound_default(par[t], EG_PLUG0 + t);
+        }
+        synth_init(S, par);
+        ok = synth_engine_slots(EG_PLUG0 + 1, &sh) >= 1 && synth_engine_slots(EG_PLUG0 + 2, &sh) >= 1 &&
+             synth_engine_slots(EG_PLUG0 + 3, 0) >= 1 && synth_engine_slots(EG_CANE, &sh) >= 1 && sh;
+        printf("    slots: grand %d, tonewheel %d, pipes %d (with cane), vz %d\n", synth_engine_slots(EG_PLUG0, 0),
+               synth_engine_slots(EG_PLUG0 + 1, 0), synth_engine_slots(EG_PLUG0 + 2, 0), synth_engine_slots(EG_PLUG0 + 3, 0));
+        check("slots: four added plugins, pipes' bigger state with cane's", ok &&
+              synth_engine_slots(EG_PLUG0 + 2, 0) == synth_engine_slots(EG_CANE, 0));
+        for (int t = 0; t < 4; t++)
+            synth_note_on(S, t, 60, 100, 0, (uint32_t)(20 + t));
+        for (int b = 0; b < 8; b++)
+            block(N, &finite);
+        rms = 0.0f;
+        for (int b = 0; b < 40; b++)
+            rms += block(N, &finite);
+        printf("    added plugins: %d voices, rms %.3f\n", synth_voices_used(S), (double)(rms / 40.0f));
+        check("added plugins: tonewheel, pipes and vz play beside grand", finite && synth_voices_used(S) == 4 && rms > 0.0f);
+        for (int j = 0; j < 3; j++)
+            synth_plugin_set(EG_PLUG0 + 1 + j, 0);
+        memcpy(par, keep, sizeof keep);
+        synth_init(S, par);
+    }
 }
 /* an added plugin's presets (loomplug.h): grand's five, after the factory's, in its slots */
 static void plugin_preset_tests(void)

@@ -10,7 +10,7 @@
 int main(int argc, char **argv)
 {
     static const int NOTE[] = {24, 36, 48, 60, 72, 84, 96};
-    static float state[LP_STATE_BYTES / 4 + 1], scratch[16];
+    static float state[LP_STATE_MAX / 4 + 1], scratch[16];
     FILE *out = argc > 1 ? fopen(argv[1], "wb") : 0;
     const lp_desc_t *d = &LP_SYMBOL;
     float peak = 0.0f;
