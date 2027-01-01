@@ -547,7 +547,7 @@ static void preset_apply_u(int trk, const user_preset_t *up)   /* a user preset'
     proj.trk[trk].par[TP_ENGINE] = up->engine;
     for (int k = 0; k < PS_N - NTP_SOUND; k++)   /* (the sound past par[0..NTP_SOUND): its fields in PS_X's order) */
         proj.trk[trk].par[PS_X[k]] = (&up->o2fine)[k];
-    synth_plugin_bind(proj.trk[trk].par);        /* (one saved before ids: its engine's plugin's) */
+    synth_plugin_bind(proj.trk[trk].par);        /* (an added plugin's sound: where its plugin is here) */
     memcpy(proj.trk[trk].name, up->name, NAME_LEN);
     engine_sound_new(trk);
     engine_set_all(trk);
@@ -7016,10 +7016,15 @@ static void action_run(int a)
         if (f >= 0) {
             preset_apply(trk, f);
             ui.preset_i = (uint16_t)f;
-        } else                                   /* (multi: no presets, its sound a file on the card: its knobs' own
+        } else {                                 /* (multi, or an added plugin without presets: its knobs' own
                                                   * defaults, no instrument) */
+            static const uint16_t LPID[4] = {TP_O2FINE, TP_O2WAVE, TP_O2SHAPE, TP_KANALOG};   /* (synth.h tp_lpid) */
+            const uint32_t id = synth_plugin_id(ui.pick_engine);
             for (int q = TP_E1; q <= TP_E4; q++)
                 set_tp(trk, q, tp_info(q, ui.pick_engine)->def);
+            for (int k = 0; id && k < 4; k++)    /* (an added plugin's id in the sound: it plays only with it) */
+                set_tp(trk, LPID[k], (int)(id >> (7 * k) & 127u));
+        }
         if (ui.pick_engine == EG_SLICE)          /* its notes pick slices: the conductor's chords would move them */
             set_tp(trk, TP_BRAIN, 0);
         say_bs(S_ENGINE, nm_at(EG_NAME, ui.pick_engine % NENGINE));

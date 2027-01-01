@@ -3359,7 +3359,7 @@ static void grand_tests(void)
             check("plugin pages: tonewheel's percussion switch (an option) reaches it", finite && on > off * 1.2f);
         }
         {   /* plugin ids (loomplug.h): a sound finds its plugin where it is now; another plugin's is silent there, its
-             * values kept; one from before ids takes its engine's plugin */
+             * values kept; one with no id plays no plugin */
             static const uint32_t ID[4] = {0x1234567u, 0x0ABCDEFu, 0x0222222u, 0x0111111u}, GONE = 0x0333333u;
             static uint8_t s[NTP];
             int ok2, used;
@@ -3397,10 +3397,10 @@ static void grand_tests(void)
             synth_plugin_set(EG_PLUG0 + 2, &pipes_plugin);
             sound_default(s, EG_KNIT);
             s[TP_ENGINE] = EG_PLUG0;
-            ok2 = tp_lpid(s) == LP_ID_NONE && synth_plugin_mine(s);
+            ok2 = tp_lpid(s) == LP_ID_NONE && !synth_plugin_mine(s);
             synth_plugin_bind(s);
-            check("plugin ids: a sound from before ids takes its engine's plugin", ok2 && s[TP_ENGINE] == EG_PLUG0 &&
-                  tp_lpid(s) == ID[0] && synth_plugin_bound(EG_PLUG0 + 2, LP_ID_NONE) == EG_PLUG0 + 2 &&
+            check("plugin ids: a sound with no id on a plugin's number: silent, left as it is", ok2 &&
+                  s[TP_ENGINE] == EG_PLUG0 && tp_lpid(s) == LP_ID_NONE && !synth_plugin_mine(s) && synth_plugin_bound(EG_PLUG0 + 2, LP_ID_NONE) == EG_PLUG0 + 2 &&
                   synth_plugin_bound(EG_KNIT, ID[0]) == EG_KNIT);
             preset_sound(s, NPRESETS - LP_ENGINES * LP_PRESETS);
             check("plugin ids: a plugin's preset carries its id", s[TP_ENGINE] == EG_PLUG0 && tp_lpid(s) == ID[0]);

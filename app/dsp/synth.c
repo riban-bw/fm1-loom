@@ -545,15 +545,12 @@ void synth_plugin_bind(uint8_t *par)
     const uint32_t id = tp_lpid(par);
     efx_bind(&par[TP_S1TYPE], &par[TP_S1X1]);    /* (its slots' added effects: where their plugins are here) */
     efx_bind(&par[TP_S2TYPE], &par[TP_S2X1]);
-    if (LP_ID_OK(id))
-        par[TP_ENGINE] = (uint8_t)synth_plugin_bound(par[TP_ENGINE], id);
-    else
-        synth_plugin_own(par);                   /* (before ids: its engine's plugin, as then) */
+    par[TP_ENGINE] = (uint8_t)synth_plugin_bound(par[TP_ENGINE], id);
 }
 int synth_plugin_mine(const uint8_t *par)
 {
     const uint32_t have = synth_plugin_id(par[TP_ENGINE]), id = tp_lpid(par);
-    return !have || !LP_ID_OK(id) || id == have;
+    return !have || id == have;
 }
 /* its knobs of page pg: 0 the engine page's, 1 the second's, 2 the third's, 3 its options */
 static const lp_knob_t *lp_row(const lp_desc_t *d, int pg)

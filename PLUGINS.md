@@ -110,7 +110,7 @@ shape, and analog), which a plugin never has. It goes into projects, user preset
 project or preset is opened, each track goes to whatever number its plugin has now. If the plugin is not installed,
 the track goes to a free number and stays silent with its settings kept, so it plays again once you install the
 plugin. If all four numbers are taken by other plugins, it stays silent on its old number and its knobs show `-`.
-Projects and presets from before ids take the plugin at their number, as before.
+A track on an added engine's number with no id (one saved before plugins had ids) plays nothing.
 
 ## Presets
 

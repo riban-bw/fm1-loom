@@ -143,10 +143,10 @@ void synth_plugin_id_set(int e, uint32_t id);   /* the id of the plugin at engin
 uint32_t synth_plugin_id(int e);
 /* the engine a sound saved with engine e and plugin id (tp_lpid) plays on here: the place of the plugin with that
  * id; not installed: e if no plugin is there, else a place with none (its values kept, silent), else e (silent: not
- * its plugin); no id (before ids) or not an added plugin's: e */
+ * its plugin); no id or not an added plugin's: e */
 int synth_plugin_bound(int e, uint32_t id);
-/* a track's sound (par[NTP]) onto the plugins here: its engine as synth_plugin_bound says; one with no id takes its
- * engine's plugin's (as before ids) */
+/* a track's sound (par[NTP]) onto the plugins here: its engine as synth_plugin_bound says, its slots' added effects
+ * as efx_bind */
 void synth_plugin_bind(uint8_t *par);
 void synth_plugin_own(uint8_t *par);    /* its engine's plugin's id into a sound (par[NTP]), if it has one */
 int synth_plugin_mine(const uint8_t *par);   /* 0: a sound of another plugin than its engine's (it stays silent) */
@@ -330,7 +330,7 @@ static inline int tp_is_dkey(int p) { return p >= TP_DRUM0 && p < TP_DRUMX0; }  
 static inline int tp_is_dknob2(int p) { return p >= TP_DRUMX0 && p < TP_O2FINE; }   /* a key's knob 5..8 */
 /* an added plugin's id in a track's sound (loomplug.h LP_ID_BITS): in the bytes of knit's own that no plugin has
  * (osc 2's fine, wave and shape, its analog), 7 bits each, so projects, presets and copies keep it with the sound.
- * LP_ID_NONE (knit's defaults) or 0: no id (before ids) */
+ * LP_ID_NONE (knit's defaults) or 0: no id (it plays no added plugin) */
 static inline int tp_is_lpid(int p) { return p == TP_O2FINE || p == TP_O2WAVE || p == TP_O2SHAPE || p == TP_KANALOG; }
 static inline uint32_t lpid_of(uint32_t a, uint32_t b, uint32_t c, uint32_t d)
 {

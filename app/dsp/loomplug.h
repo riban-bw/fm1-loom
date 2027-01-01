@@ -48,7 +48,7 @@ _Static_assert(sizeof(lp_hdr_t) == LP_HDR, "the header");
                                        * project or preset finds it at whatever place it has */
 #define LP_ENGINES 4
 #define LP_ID_BITS 28                 /* an id: 28 bits (the sound keeps it in four of its 7-bit bytes) */
-#define LP_ID_NONE 64u                /* what a sound holds there with no id (knit's, or before ids): 0 or this */
+#define LP_ID_NONE 64u                /* what a sound holds there with no id (knit's): 0 or this */
 #define LP_ID_OK(id) ((id) < (1u << LP_ID_BITS) && (id) != 0u && (id) != LP_ID_NONE)
 #define LP_NAME_LEN 12                /* with the closing 0 */
 #define LP_INLINE static inline __attribute__((always_inline))
