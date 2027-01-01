@@ -61,3 +61,23 @@ kit render_voice
 kit start
 kit dynf_run
 kit key_post_run
+# the effects (dsp/efx.c: efx_slot_run and slot_moving, efx_send_run, ins_one and what it calls (in_line, big_run),
+# each behind efx_here; synth.c voice_samples behind char_prep's, a voice's ctype EF_OFF without its plugin)
+dirt efx_char_stage
+dirt char_ramp
+dirt wow_run
+dirt do_lofi
+dirt in_rat
+motion efx_chorus
+motion efx_phaser
+motion in_tremolo
+motion in_phaser
+motion in_univibe
+motion in_autowah
+motion in_juno
+motion in_gate
+delay do_delay
+reverb do_reverb
+reverb do_spu
+reverb do_lush
+reverb in_rumble

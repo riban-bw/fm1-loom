@@ -8,6 +8,7 @@
 #include "fx.h"
 #include "fastmath.h"
 #include "instr_count.h"
+volatile uint32_t synth_plugins = 0xFFFFFFFFu;   /* (every plugin there: synth.c's, not linked here; dsp/plug.h) */
 static uint32_t rng = 1;
 static float noise(void) { rng = rng * 1664525u + 1013904223u; return (float)(int32_t)rng * (1.0f / 2147483648.0f); }
 static efx_slot_t sl;
@@ -32,7 +33,7 @@ static double run(int ef, int mix)
 }
 int main(void)
 {
-    for (int ef = 1; ef < NEF; ef++)
+    for (int ef = 1; ef < NEF_OWN; ef++)
         printf("%-10s %7.1f %7.1f\n", EF_N[ef], run(ef, 127), run(ef, 90));
     return 0;
 }

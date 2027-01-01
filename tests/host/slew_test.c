@@ -437,7 +437,7 @@ int main(int argc, char **argv)
     for (int pl = 0; pl < NWH; pl++)
         printf(" %10s", WH_NAME[pl]);
     printf("\n");
-    for (int ef = 1; ef < NEF; ef++)
+    for (int ef = 1; ef < NEF_OWN; ef++)
         for (int mode = 0; mode < (ef == EF_REVERB ? NRV : 1); mode++) {
             char en[32];
             snprintf(en, sizeof en, "%s%s%s", EF_N[ef], ef == EF_REVERB ? " " : "", ef == EF_REVERB ? RV_NAME[mode] : "");

@@ -104,6 +104,10 @@ const char *txt(const char *s, char b[static TXT_MAX])
     const uint16_t at = (uint16_t)NAME_OF(s);
     if (!txt_packed(s))
         return s;
+    if (at >= NM_FX0) {                              /* (an added effect's: dsp/efx.c) */
+        const char *x = efx_lp_text((int)((at - NM_FX0) / 4u), (int)((at - NM_FX0) % 4u));
+        return x ? x : "-";
+    }
     if (at >= NM_EXT0) {
         const char *x = synth_plugin_name(LP_ID_FIRST + (at - NM_EXT0) / NM_EXT_N, (at - NM_EXT0) % NM_EXT_N);
         return x ? x : "";
@@ -130,6 +134,8 @@ const char *nm_at(names_t t, uint32_t i)
         return NAMES_OWN[tu - NAMES_RAM0][i];
     if (tu == EG_NAME && synth_plugin_name((int)i, 0))
         return synth_plugin_name((int)i, 0);
+    if (tu == EF_N && i >= EF_PLUG0 && efx_lp_text((int)i - EF_PLUG0, 0))   /* (an added effect's) */
+        return efx_lp_text((int)i - EF_PLUG0, 0);
     if (tu == was[0] && i >= was[1])
         k = was[1], at = was[2];
     for (; k < i; k++)                               /* past the texts before it */
@@ -5002,11 +5008,13 @@ static int slot_fits(int pg, int ef, int md)
 {
     int st, q = slot_page(pg, &st);
     const int send = st < 0 ? 2 : is_fx(st);
+    if (!efx_here(ef))                           /* (its plugin not installed: not offered) */
+        return 0;
     if (ef == EF_DELAY)                          /* (a delay: what its default time needs at the tempo now) */
         return engine_fits(st, q, efx_delay_blocks(EFX[EF_DELAY].def[0], EFX[EF_DELAY].xdef[0], seq_tempo(&seq), 0, send));
     return engine_fits(st, q, efx_need(ef, md, send));
 }
-/* a slot page's list: the catalog in its groups (the one in use marked; "no memory", dimmed and refused, beside what
+/* a slot page's list: the catalog in its groups, those whose plugin is installed (the one in use marked; "no memory", dimmed and refused, beside what
  * would find none where the slot is: slot_fits), the effect's extras, a send's filter and FX 1's feed into FX 2 */
 static void list_slot(int pg)
 {
@@ -5016,10 +5024,12 @@ static void list_slot(int pg)
     const uint8_t *par = slot_vals(pg, mp, &st, &q);
     const int cur = par[TP_SLOT[q][SL_EF]] % NEF;
     for (int i = 0; i < NEF; i++) {
-        const int ef = EFX_ORDER[i];
-        if (EFX[ef].group != g)
-            list_head(nm_at(EFG_NAME, g = EFX[ef].group));
-        list_add(nm_at(EF_N, ef), ef == cur ? T(in_use) : slot_fits(pg, ef, EFX[ef].xdef[0]) ? 0 : T(no_memory), LK_ACTION,
+        const int ef = efx_order(i);
+        if (ef != cur && !efx_here(ef))          /* (its plugin not installed: left out) */
+            continue;
+        if (efx_group(ef) != g)
+            list_head(nm_at(EFG_NAME, g = efx_group(ef)));
+        list_add(nm_at(EF_N, ef), ef == cur ? T(in_use) : slot_fits(pg, ef, efx_def(ef, 3)) ? 0 : T(no_memory), LK_ACTION,
                  A_EFFECT);
     }
     if (efx_knob_name(cur, 3))

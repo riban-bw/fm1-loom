@@ -612,7 +612,8 @@ static int settings_valid(settings_t *s)
         if (t < NTRK) {
             keys_fix(p, s->format < 17u);
             synth_plugin_bind(p);                        /* (an added plugin's sound: where its plugin is here) */
-        }
+        } else if ((t == AUX_FX1 || t == AUX_FX2) && s->format >= 29u)
+            efx_bind(&p[TP_S1TYPE], &p[TP_S1X1]);        /* (an added effect's: where its plugin is here) */
         if (t < NTRK)
             for (k = 0; k < NTP; k++) {
                 const tp_info_t *i = tp_info_par(k, p);   /* the ranges depend on the player and LFO type */
@@ -625,6 +626,7 @@ static int settings_valid(settings_t *s)
     for (k = 0; k < NMS; k++)
         if (s->master[k] > master_max(k))
             s->master[k] = (uint8_t)master_max(k);
+    efx_bind(&s->master[MS_CTYPE], &s->master[MS_CX1]);   /* (the master's added effect: where its plugin is here) */
     for (t = 0; t < NTRK; t++) {                 /* (the mixer's: a state it knows, the kit's eleven keys) */
         if (s->mixm[t] > MIX_WET)
             s->mixm[t] = MIX_ON;

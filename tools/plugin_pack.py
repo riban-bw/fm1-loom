@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""build one engine plugin into a .lplug file (PLUGINS.md).
+"""build one engine or effect plugin into a .lplug file (PLUGINS.md).
 
   tools/plugin_pack.py plugins/NAME [-o FILE] [--wav FILE] [--no-check]
   tools/plugin_pack.py --id NAME           (the id a plugin named NAME has: to keep it when renaming one)
 
-The folder holds NAME.c, and its presets in presets.py if it has any (tools/plugin_presets.py). The file goes to app/build/NAME.lplug unless -o says otherwise. --wav keeps the notes
-it was tried with, to listen to. It needs fm1-base's open toolchain (as ./build.sh); the try needs a C compiler."""
+The folder holds NAME.c, and its presets in presets.py if it has any (tools/plugin_presets.py; an engine's). The file
+goes to app/build/NAME.lplug unless -o says otherwise. --wav keeps the notes it was tried with (an effect: its sound,
+wet, then half dry), to listen to. It needs fm1-base's open toolchain (as ./build.sh); the try needs a C compiler."""
 import argparse
 import array
 import os
@@ -36,6 +37,10 @@ AREA_LO, AREA_HI = 0x70000, 0x97000
 # place the linker names (pi32v2: a data word; a 32-bit move's immediate after its two bytes of opcode)
 WORD_AT = {"R_PI32V2_ABS32": 0, "R_PI32V2_MOV_ABS32": 2}
 DESC_STATE = 108                           # lp_desc_t.state's place (loomplug.h checks it)
+_LP = (ROOT / "app" / "dsp" / "loomplug.h").read_text()
+FX = int(re.search(r"#define LP_FX (0x[0-9A-Fa-f]+)u", _LP).group(1), 16)   # an effect's lp_fx_desc_t.kind
+FX_MEM_MAX = int(re.search(r"#define LP_FX_MEM_MAX (\d+)u", _LP).group(1))
+FX_MEM = 52                                # lp_fx_desc_t.mem's place (loomplug.h checks it)
 
 
 ID_BITS, ID_NONE = 28, 64                  # (loomplug.h LP_ID_BITS, LP_ID_NONE)
@@ -60,8 +65,13 @@ def tool(name, *args):
     return r.stdout
 
 
+def is_effect(src):
+    """its source defines an effect (an lp_fx_desc_t), not an engine"""
+    return re.search(r"\blp_fx_desc_t\s+LP_SYMBOL\b", Path(src).read_text()) is not None
+
+
 def try_it(src, wav):
-    """compile the plugin for this computer and play it (tools/plugin_check.c)"""
+    """compile the plugin for this computer and play it (tools/plugin_check.c; an effect: tools/plugin_fx_check.c)"""
     cc = os.environ.get("CC") or shutil.which("cc")
     if not cc:
         print("plugin   not tried: no C compiler")
@@ -70,7 +80,7 @@ def try_it(src, wav):
         exe, raw = Path(d) / "check", Path(d) / "notes.f32"
         r = subprocess.run([cc, "-O1", "-std=c11", "-Wall", "-ffp-contract=off", f"-I{ROOT / 'app' / 'dsp'}",
                             f"-I{ROOT / 'base' / 'include'}", f'-DPLUGIN_SOURCE="{src}"', "-o", str(exe),
-                            str(ROOT / "tools" / "plugin_check.c"), "-lm"])
+                            str(ROOT / "tools" / ("plugin_fx_check.c" if is_effect(src) else "plugin_check.c")), "-lm"])
         if r.returncode or subprocess.run([str(exe), str(raw)]).returncode:
             raise SystemExit(f"plugin: {src.name} did not pass (--no-check skips the try)")
         if wav:
@@ -106,14 +116,18 @@ def link(obj, tmp, off, presets=b""):
     name = body[at + 12:at + 12 + NAME_LEN].split(b"\0")[0]
     if abi != ABI:
         raise SystemExit(f"plugin: its .abi is {abi}: LP_ABI is {ABI}")
-    if engine and not ID_FIRST <= engine < ID_FIRST + ENGINES:
+    if engine == FX:                          # (an effect: its memory)
+        mem = struct.unpack_from("<I", body, at + FX_MEM)[0]
+        if mem > FX_MEM_MAX:
+            raise SystemExit(f"plugin: .mem {mem}: at most {FX_MEM_MAX} bytes")
+    elif engine and not ID_FIRST <= engine < ID_FIRST + ENGINES:
         raise SystemExit(f"plugin: .engine {engine}: 0 (any) or {ID_FIRST}..{ID_FIRST + ENGINES - 1}")
     pid = pid or id_of(name)
     if not 0 < pid < 1 << ID_BITS or pid == ID_NONE:
         raise SystemExit(f"plugin: .id {pid:#x}: 1..{(1 << ID_BITS) - 1:#x}, not {ID_NONE}")
     if not 1 <= len(name) < NAME_LEN or not all(33 <= c < 127 or c == 32 for c in name):
         raise SystemExit(f"plugin: .name: 1..{NAME_LEN - 1} plain characters")
-    state = struct.unpack_from("<H", body, at + DESC_STATE)[0] if at + DESC_STATE + 2 <= len(body) else 0
+    state = struct.unpack_from("<H", body, at + DESC_STATE)[0] if engine != FX and at + DESC_STATE + 2 <= len(body) else 0
     if state > STATE_MAX:
         raise SystemExit(f"plugin: .state {state}: at most {STATE_MAX} bytes")
     relocs = []
@@ -148,7 +162,7 @@ def pack(folder, out=None, wav=None, check=True):
         try_it(src, wav)
     out = Path(out) if out else ROOT / "app" / "build" / f"{folder.name}.lplug"
     out.parent.mkdir(parents=True, exist_ok=True)
-    presets = plugin_presets.blob(folder)
+    presets = b"" if is_effect(src) else plugin_presets.blob(folder)   # (an effect has none)
     with tempfile.TemporaryDirectory() as d:
         tmp = Path(d)
         obj = tmp / "p.o"
@@ -162,13 +176,14 @@ def pack(folder, out=None, wav=None, check=True):
             if relocate(blob, relocs, AREA_LO, at) != there:
                 raise SystemExit(f"plugin: moved to {at:#x} it differs from its link there (an address the "
                                  "relocations miss: a kind of reference tools/plugin_pack.py does not know)")
-    size = len(blob)
+    size, fx = len(blob), engine == FX
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("index.txt", f"lplug 2\nabi {ABI}\nengine {engine}\nid {pid}\nname {name}\nsize {size}\n"
-                                f"base {AREA_LO}\npresets {presets[0] if presets else 0}\n")
+        z.writestr("index.txt", f"lplug 2\nabi {ABI}\nkind {'effect' if fx else 'engine'}\nengine {0 if fx else engine}\n"
+                                f"id {pid}\nname {name}\nsize {size}\nbase {AREA_LO}\npresets {presets[0] if presets else 0}\n")
         z.writestr("image.bin", blob)
         z.writestr("relocs.bin", struct.pack(f"<{len(relocs)}I", *relocs))
-    print(f"plugin   {out}  {name}: id {pid:07X}, engine {engine or 'any'}, {size} B of flash ({len(relocs)} relocations), "
+    what = "an effect" if fx else f"engine {engine or 'any'}"
+    print(f"plugin   {out}  {name}: id {pid:07X}, {what}, {size} B of flash ({len(relocs)} relocations), "
           f"{presets[0] if presets else 0} presets")
     return out
 

@@ -28,7 +28,7 @@ const volatile uint32_t plug_expect[3] = {0x4D4F4F4Cu, 0x44495550u, 0u};
 #ifndef PLUG_SLOT_OFF
 /* the slots, from the plugin link script */
 #define PLUG_LIST(X) X(knit) X(rayon) X(jacquard) X(bellows) X(braids) X(sample) X(tulle) X(lace) \
-    X(tartan) X(acid) X(kit)
+    X(tartan) X(acid) X(kit) X(dirt) X(motion) X(delay) X(reverb)
 #define PLUG_SYM(n) extern const uint8_t __plug_##n##_lo[], __plug_##n##_hi[];
 PLUG_LIST(PLUG_SYM)
 #define PLUG_ROW(n) {__plug_##n##_lo, __plug_##n##_hi},
@@ -42,8 +42,10 @@ static const uint8_t *const PLUG_SLOT[NPLUG][2] = {PLUG_LIST(PLUG_ROW)};
 #define LP_SIZE (PLAT_XDATA0_HI - PLAT_XDATA0_LO)
 #define LP_NSEC (LP_SIZE / LP_SECTOR)
 #define LP_NU (LP_SIZE / LP_ALIGN)          /* the area's units */
-#define LP_LIST LP_ENGINES                  /* the added plugins that are there, listed at most (one an id, each given
-                                             * an engine: the installers remove its old one first, and refuse more) */
+#define LP_PLACES (LP_ENGINES + LP_EFFECTS)   /* the added plugins' places: the engines' (15..18), the effects' (dsp/efx.h
+                                             * EF_PLUG0..) */
+#define LP_LIST LP_PLACES                   /* the added plugins that are there, listed at most (one an id, each given
+                                             * a place: the installers remove its old one first, and refuse more) */
 #define LP_NEED_ERASE 7
 #ifndef LP_DESC_OFF
 #define LP_DESC_OFF(p, off, desc) ((desc) - (uint32_t)(uintptr_t)(p))
@@ -53,9 +55,9 @@ static const uint8_t *const PLUG_SLOT[NPLUG][2] = {PLUG_LIST(PLUG_ROW)};
 #else
 #define LP_SPARE __attribute__((section(".spare")))
 #endif
-static struct { uint32_t len; uint16_t u; } lp_list[LP_LIST];   /* the live added plugins (lp_map) */
-static int16_t lp_at[LP_ENGINES] LP_SPARE;             /* each added engine's plugin, since the start (its area unit;
-                                                        * -1 none) */
+static struct { uint32_t len; uint16_t u; } lp_list[LP_LIST] LP_SPARE;   /* the live added plugins (lp_map) */
+static int16_t lp_at[LP_PLACES] LP_SPARE;              /* each place's plugin (an added engine's, then an added
+                                                        * effect's), since the start (its area unit; -1 none) */
 static uint16_t lp_valid LP_SPARE;                     /* bit k: the build's plugin k is whole there */
 static uint8_t lp_nlist LP_SPARE;
 _Static_assert(NPLUG <= 16 && LP_NU < 0x8000u, "lp_valid, lp_at");
@@ -154,51 +156,58 @@ static int lp_taken(uint32_t lo, uint32_t hi)
             return 1;
     return 0;
 }
-/* the added engine running listed plugin i; -1 none */
-static int lp_engine_of(uint32_t i)
+/* the place (0.. LP_PLACES - 1) of listed plugin i; -1 none */
+static int lp_place_of(uint32_t i)
 {
-    for (int e = 0; e < LP_ENGINES; e++)
+    for (int e = 0; e < LP_PLACES; e++)
         if (lp_at[e] == (int16_t)lp_list[i].u)
-            return LP_ID_FIRST + e;
+            return e;
     return -1;
 }
-/* each added plugin there an engine: the one it would like (its lp_desc_t.engine) when free, else the first free; the
- * lowest id first (so which gets a number two would like depends on what is installed, not where it is), one id once */
-static void lp_places(void)
+/* what it answers to there: an engine's number (15..18), an effect's (dsp/efx.h EF_PLUG0..); 0 none */
+static uint32_t lp_as(int e)
+{
+    return e < 0 ? 0u : e < LP_ENGINES ? (uint32_t)(LP_ID_FIRST + e) : (uint32_t)(EF_PLUG0 + e - LP_ENGINES);
+}
+/* listed plugin i's description's second word (an engine's number it would like, or LP_FX: an effect), read where the
+ * flash is; 0 not whole */
+static uint32_t lp_want(uint32_t i, uint32_t *id)
 {
     lp_hdr_t h;
+    uint32_t w = 0;
+    const uint8_t *p = plat_data(LP_LO + LP_AT(i));
+    *id = lp_check(LP_AT(i), &h) ? h.id : 0u;
+    if (*id)
+        memcpy(&w, p + LP_DESC_OFF(p, LP_LO + LP_AT(i), h.desc) + 4u, 4);
+    return w;
+}
+/* each added plugin its place: an engine the engine it would like (its lp_desc_t.engine) when free, else the first
+ * free; an effect the first free of the effects'; the lowest id first (so which gets a place two would like depends on
+ * what is installed, not where it is), one id once */
+static void lp_places(void)
+{
     uint32_t id[LP_LIST], want[LP_LIST];
-    for (int e = 0; e < LP_ENGINES; e++)
+    for (int e = 0; e < LP_PLACES; e++)
         lp_at[e] = -1;
     for (uint32_t i = 0; i < lp_nlist; i++) {
-        const uint8_t *p = plat_data(LP_LO + LP_AT(i));
-        id[i] = lp_check(LP_AT(i), &h) ? h.id : 0u;
-        want[i] = LP_ENGINES;
-        if (id[i])                                   /* (its lp_desc_t.engine, read where the flash is) */
-            memcpy(&want[i], p + LP_DESC_OFF(p, LP_LO + LP_AT(i), h.desc) + 4u, 4);
-        want[i] -= LP_ID_FIRST;
+        const uint32_t w = lp_want(i, &id[i]);
+        want[i] = w == LP_FX ? LP_PLACES : w - LP_ID_FIRST < LP_ENGINES ? w - LP_ID_FIRST : LP_ENGINES;   /* (an
+                                                 * effect's: LP_PLACES; an engine's: its place, or none) */
         for (uint32_t j = 0; j < i; j++)
             if (id[j] == id[i])
                 id[i] = 0;                           /* (the same plugin twice: the first) */
     }
-    for (int pass = 0; pass < 2; pass++)
-        for (uint32_t done = 0, n = 0; n < lp_nlist; n++) {
-            int b = -1, e = -1;
-            for (uint32_t i = 0; i < lp_nlist; i++)
-                if (!(done >> i & 1u) && id[i] && (b < 0 || id[i] < id[b]))
+    for (uint32_t placed = 0, pass = 0; pass < 2; pass++)   /* (each place: 0 the lowest id wanting it, 1 the lowest left) */
+        for (uint32_t e = 0; e < LP_PLACES; e++) {
+            int b = -1;
+            for (uint32_t i = 0; lp_at[e] < 0 && i < lp_nlist; i++)
+                if (!(placed >> i & 1u) && id[i] && (want[i] == LP_PLACES) == (e >= LP_ENGINES) &&
+                    (pass || want[i] == e) && (b < 0 || id[i] < id[b]))
                     b = (int)i;
-            if (b < 0)
-                break;
-            done |= 1u << b;
-            if (lp_engine_of((uint32_t)b) >= 0)
-                continue;
-            if (pass == 0 && want[b] < LP_ENGINES && lp_at[want[b]] < 0)
-                e = (int)want[b];
-            for (int f = 0; e < 0 && pass == 1 && f < LP_ENGINES; f++)
-                if (lp_at[f] < 0)
-                    e = f;
-            if (e >= 0)
+            if (b >= 0) {
+                placed |= 1u << b;
                 lp_at[e] = (int16_t)lp_list[b].u;
+            }
         }
 }
 static void plug_boot(void)
@@ -208,6 +217,13 @@ static void plug_boot(void)
     synth_plugins = plug_scan();
     lp_map();
     lp_places();
+    for (int i = 0; i < LP_EFFECTS; i++) {       /* (the effects' places) */
+        const int16_t u = lp_at[LP_ENGINES + i];
+        if (u >= 0 && lp_check((uint32_t)u * LP_ALIGN, &h))
+            efx_lp_set(i, (const lp_fx_desc_t *)(uintptr_t)h.desc, h.id);
+        else
+            efx_lp_set(i, 0, 0);
+    }
     for (int i = 0; i < LP_ENGINES; i++)
         if (lp_at[i] >= 0 && lp_check((uint32_t)lp_at[i] * LP_ALIGN, &h)) {
             const uint8_t *p = plat_data(LP_LO + (uint32_t)lp_at[i] * LP_ALIGN);
@@ -275,12 +291,15 @@ static int lp_remove(uint32_t off)
         }
     for (uint32_t i = 0; i < lp_nlist; i++)
         if (LP_AT(i) == off) {
-            const int e = lp_engine_of(i);
+            const int e = lp_place_of(i);
             if (e >= 0) {
                 const uint32_t f = plat_lock();
-                synth_plugin_set(e, 0);
-                synth_plugin_presets_set(e, 0, 0);
-                lp_at[e - LP_ID_FIRST] = -1;         /* (its engine free till the start: the next one goes there) */
+                if (e < LP_ENGINES) {
+                    synth_plugin_set(LP_ID_FIRST + e, 0);
+                    synth_plugin_presets_set(LP_ID_FIRST + e, 0, 0);
+                } else
+                    efx_lp_set(e - LP_ENGINES, 0, 0);   /* (its slots dry at once: efx_here) */
+                lp_at[e] = -1;                       /* (its place free till the start: the next one goes there) */
                 plat_unlock(f);
             }
             rc = lp_flip(off + LP_STATE_AT);
@@ -292,9 +311,10 @@ static int lp_remove(uint32_t off)
  *   (48..51 were the build's plugins' own: the commands below do both kinds since 2027-01)
  *   the area, the build's plugins and the added ones (u: an area offset / LP_ALIGN, two groups):
  *   PL_XINFO  52                 -> LP_ABI, LP_ALIGN / 16, units (2), the area's flash offset / LP_SECTOR (2), the
- *                                   build's plugin id (5), count, count x (kind: 1 the build's, 2 added; its index, or the
- *                                   engine it runs as (0 none yet); u, bytes (3), flags: 1 there, 2 running, 4 whole;
- *                                   added: its id (4), name (11))
+ *                                   build's plugin id (5), count, count x (kind: 1 the build's, 2 an added engine, 3 an
+ *                                   added effect; its index, or what it runs as (an engine's number, an effect's:
+ *                                   dsp/efx.h EF_PLUG0..; 0 none yet); u, bytes (3), flags: 1 there, 2 running, 4
+ *                                   whole; added: its id (4), name (11))
  *   PL_XERASE 53 s n             -> rc             erase n sectors from the area's sector s
  *   PL_XWRITE 54 off3 data       -> rc             up to 256 bytes at area offset off (lp_put)
  *   (55 was PL_XEND: PL_XINFO lists an added plugin once it is whole and checked)
@@ -322,10 +342,11 @@ static void lp_info(void)
         rp_byte((uint32_t)(whole && lp_live(plug_state(k))) | (uint32_t)plug_has(k) << 1 | (uint32_t)whole << 2);
     }
     for (uint32_t i = 0; i < lp_nlist; i++) {
-        const int e = lp_engine_of(i);
+        const int e = lp_place_of(i);
         const lp_hdr_t *h = (const lp_hdr_t *)(const void *)plat_data(LP_LO + LP_AT(i));   /* (on LP_ALIGN) */
-        rp_byte(2);
-        rp_byte(e < 0 ? 0u : (uint32_t)e);
+        uint32_t id;
+        rp_byte(lp_want(i, &id) == LP_FX ? 3u : 2u);
+        rp_byte(lp_as(e));
         rp_num(lp_list[i].u, 2);
         rp_num(lp_list[i].len, 3);
         rp_byte(1u | (uint32_t)(e >= 0) << 1 | 4u);

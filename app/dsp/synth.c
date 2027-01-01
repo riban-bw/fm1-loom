@@ -513,29 +513,42 @@ void synth_plugin_id_set(int e, uint32_t id)
     if (e >= LP_ID_FIRST && e < NENGINE)
         lp_idv[e - LP_ID_FIRST] = id;
 }
-uint32_t synth_plugin_id(int e) { return e >= LP_ID_FIRST && e < NENGINE && lp_of(e) ? lp_idv[e - LP_ID_FIRST] : 0u; }
+static inline unsigned lp_ix(int e) { return (unsigned)(e - LP_ID_FIRST); }   /* (>= LP_ENGINES: not an added one's) */
+uint32_t synth_plugin_id(int e)
+{
+    const unsigned x = lp_ix(e);
+    return x < LP_ENGINES && lp_eng[x] ? lp_idv[x] : 0u;
+}
 int synth_plugin_bound(int e, uint32_t id)
 {
+    const unsigned x = lp_ix(e);
     int f = -1;
-    if (e < LP_ID_FIRST || e >= NENGINE || !LP_ID_OK(id))
+    if (x >= LP_ENGINES || !LP_ID_OK(id))
         return e;
-    for (int i = LP_ID_FIRST; i < NENGINE; i++) {
-        if (lp_of(i) && lp_idv[i - LP_ID_FIRST] == id)
-            return i;
-        if (!lp_of(i) && (f < 0 || i == e))
-            f = i;
+    for (unsigned i = 0; i < LP_ENGINES; i++) {
+        if (!lp_eng[i]) {
+            if (f < 0 || i == x)
+                f = (int)i;
+        } else if (lp_idv[i] == id)
+            return LP_ID_FIRST + (int)i;
     }
-    return f >= 0 ? f : e;
+    return f >= 0 ? LP_ID_FIRST + f : e;
+}
+void synth_plugin_own(uint8_t *par)
+{
+    const uint32_t have = synth_plugin_id(par[TP_ENGINE]);
+    if (have)
+        tp_lpid_set(par, have);
 }
 void synth_plugin_bind(uint8_t *par)
 {
-    const int e = par[TP_ENGINE];
-    if (e < LP_ID_FIRST || e >= NENGINE)
-        return;
-    if (LP_ID_OK(tp_lpid(par)))
-        par[TP_ENGINE] = (uint8_t)synth_plugin_bound(e, tp_lpid(par));
-    else if (synth_plugin_id(e))
-        tp_lpid_set(par, synth_plugin_id(e));    /* (before ids: its engine's plugin, as then) */
+    const uint32_t id = tp_lpid(par);
+    efx_bind(&par[TP_S1TYPE], &par[TP_S1X1]);    /* (its slots' added effects: where their plugins are here) */
+    efx_bind(&par[TP_S2TYPE], &par[TP_S2X1]);
+    if (LP_ID_OK(id))
+        par[TP_ENGINE] = (uint8_t)synth_plugin_bound(par[TP_ENGINE], id);
+    else
+        synth_plugin_own(par);                   /* (before ids: its engine's plugin, as then) */
 }
 int synth_plugin_mine(const uint8_t *par)
 {
@@ -5315,6 +5328,8 @@ static void char_prep(synth_t *s, voice_t *v, int dest, float off, float gch)   
         type = EF_RING;                          /* (a ring turned off while it sounds: a chunk more, to dry) */
         mix = 0;
     }
+    if (!efx_here(type))                         /* (its plugin taken away) */
+        type = EF_OFF;
     if (type != c->ctype) {
         for (i = 0; i < 8; i++)
             v->cz[i] = 0.0f;
@@ -6368,11 +6383,10 @@ void synth_slots_mark(const synth_t *s, efx_mask_t *m, int skip)
             efx_mark(m, sl->at, sl->nb);
     }
 }
-/* a slot's delay or reverb still rings (its memory's states) */
+/* a slot's delay, reverb or added effect still rings (efx_slot_awake) */
 static int slot_awake(const efx_slot_t *sl)
 {
-    return (sl->ef == EF_DELAY || sl->ef == EF_REVERB) && sl->at >= 0 && sl->zef == sl->ef &&
-           efx_big_awake(efx_pool[(int)sl->at], sl->ef);
+    return sl->at >= 0 && efx_slot_awake(sl, efx_pool[(int)sl->at]);
 }
 /* how long a track's slots ring on once its sound has ended, in blocks of n (ins_tail): rumble's decay, else 0.1 s (a
  * delay or a reverb: while it rings, slot_awake) */
@@ -7001,9 +7015,9 @@ static const tp_info_t *slot_info(const uint8_t *par, int q, int j)
     if (!nm || !ef || txt0(nm) == '-')             /* (none: its value kept as it is) */
         return i;
     if (k < 3) {
-        i->def = EFX[ef].def[k];
-        i->kind = KIND[EFX[ef].kind[k]];
-        if (EFX[ef].kind[k] == EK_LIST)
+        i->def = (uint8_t)efx_def(ef, k);
+        i->kind = KIND[efx_kind(ef, k)];
+        if (efx_kind(ef, k) == EK_LIST)
             i->hi = ef == EF_GATE ? EFX_NGATE - 1 : 2, i->names = ef == EF_GATE ? EFX_GATE_N : JUNO_N;
     } else {
         i->def = EFX[ef].xdef[k - 3];
@@ -7925,8 +7939,7 @@ void sound_default(uint8_t *par, int engine)
             par[TP_KSYNC + k] = tp_info(TP_KSYNC + k, engine)->def;
             par[TP_ROPS + k] = tp_info(TP_ROPS + k, engine)->def;
         }
-        if (synth_plugin_id(engine))
-            tp_lpid_set(par, synth_plugin_id(engine));
+        synth_plugin_own(par);
     }
     par[TP_ITYPE] = par[TP_I1] = par[TP_I2] = par[TP_I3] = 0;   /* (slot 2 off) */
     par[TP_HPF] = 0;                             /* (no low cut) */
@@ -8098,8 +8111,7 @@ void preset_sound(uint8_t *par, int k)
             for (int i = 0; i < p[2]; i++)
                 all[(p[0] | p[1] << 8) + i] = p[3 + i];
         all[TP_ENGINE] = (uint8_t)preset_eng(k);
-        if (synth_plugin_id(all[TP_ENGINE]))         /* (its plugin's: a preset never sets them) */
-            tp_lpid_set(all, synth_plugin_id(all[TP_ENGINE]));
+        synth_plugin_own(all);                   /* (its plugin's id: a preset never sets it) */
         for (int i = 0; i < PS_N; i++) {         /* (the sound alone, as a factory preset's) */
             const int at = i < NTP_SOUND ? i : PS_X[i - NTP_SOUND];
             par[at] = all[at];

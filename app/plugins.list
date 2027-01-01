@@ -1,4 +1,4 @@
-# The engine plugins the firmware package installs (./build.sh). Delete or comment out a line to leave one out; the
+# The engine and effect plugins the firmware package installs (./build.sh). Delete or comment out a line to leave one out; the
 # user can still install it later (tools/loom_plugins.py). LOOM_PLUGIN_LIST="knit acid" ./build.sh overrides this file.
 knit
 rayon
@@ -11,3 +11,7 @@ lace
 tartan
 acid
 kit         # drumline, d909, digisophie
+dirt        # effects: drive, rat, fold, crush, ring, tilt, tape, sampler, lofi
+motion      # effects: tremolo, gate, phaser, univibe, chorus, juno, autowah
+delay       # effect: delay
+reverb      # effects: reverb, rumble

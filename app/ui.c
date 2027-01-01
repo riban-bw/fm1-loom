@@ -3709,33 +3709,35 @@ static __attribute__((noinline)) void slot_effect(int pg, int ef, int d)
     const uint8_t was = cc_hand;
     if (d) {
         int at = 0;
-        while (at < NEF - 1 && EFX_ORDER[at] != par[TP_SLOT[q][SL_EF]])
+        while (at < NEF - 1 && efx_order(at) != par[TP_SLOT[q][SL_EF]])
             at++;
         do {
             at += d;
             if (at < 0 || at >= NEF)             /* (past the first or the last: it stays) */
                 return;
-            ef = EFX_ORDER[at];
-        } while (!slot_fits(pg, ef, EFX[ef].xdef[0]));
+            ef = efx_order(at);
+        } while (!slot_fits(pg, ef, efx_def(ef, 3)));
     }
     if (ef == par[TP_SLOT[q][SL_EF]])            /* (the one in use: as it is) */
         return;
     cc_hand = 1;                                 /* (by hand: their CCs out, as a knob's) */
     slot_put(pg, SL_EF, ef);
     for (int j = 0; j < 3; j++)
-        slot_put(pg, SL_K1 + j, EFX[ef].def[j]);
-    for (int j = 0; j < 4; j++)
-        slot_put(pg, SL_X1 + j, EFX[ef].xdef[j]);
+        slot_put(pg, SL_K1 + j, efx_def(ef, j));
+    for (int j = 0; j < 4; j++)                  /* (an added effect's: its plugin's id) */
+        slot_put(pg, SL_X1 + j, efx_def(ef, 3 + j));
     /* (the reverb: lush S at its defaults, the catalog's: the user's choice 2026-11-27) */
     if (trk < 0)
         par = slot_vals(pg, mp, &trk, &q);
-    if (!par[TP_SLOT[q][SL_MIX]] && ef && (trk < 0 || !is_fx(trk)))
+    if (efx_mix_def(ef) >= 0 && (trk < 0 || !is_fx(trk)))   /* (an added effect's own mix) */
+        slot_put(pg, SL_MIX, efx_mix_def(ef));
+    else if (!par[TP_SLOT[q][SL_MIX]] && ef && (trk < 0 || !is_fx(trk)))
         slot_put(pg, SL_MIX, 127);
     cc_hand = was;
     {                                                /* "3/19 fold": where it is in the list (#113), as a kit's */
         char t[24], *e = t;
         int at = 0;
-        while (at < NEF - 1 && EFX_ORDER[at] != ef)
+        while (at < NEF - 1 && efx_order(at) != ef)
             at++;
         if (ef != EF_OFF) {
             e = num_s((uint32_t)at, e);
@@ -4670,7 +4672,8 @@ static __attribute__((noinline)) int knob_reset(int k)
         const int ef = par[TP_SLOT[q][SL_EF]];
         if (j != SL_MIX && txt0(TXT(tp_info_par(TP_SLOT[q][j], par)->name)) == '-')
             return 1;                            /* (no such knob) */
-        v = j != SL_MIX ? EFX[ef].def[k] : st < 0 ? project_master_def(MS_CMIX)
+        v = j != SL_MIX ? efx_def(ef, k) : efx_mix_def(ef) >= 0 && (st < 0 || !is_fx(st)) ? efx_mix_def(ef)
+                                         : st < 0 ? project_master_def(MS_CMIX)
                                          : is_fx(st) ? tp_info_par(TP_LEVEL, par)->def : 127;   /* (100 %, as a
                                                                   * new track's: insert 1 went to 79 %, #112) */
         slot_put(sp, j, v);

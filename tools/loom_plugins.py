@@ -28,7 +28,9 @@ from loom_samples import Link, pack7  # noqa: E402
 XINFO, XERASE, XWRITE, XMAP, XREMOVE = 52, 53, 54, 56, 57   # (48..51: the build's plugins' own, until 2027-01)
 SECTOR = 0x1000
 NEED_ERASE = 7
-ENGINES = 4                                # (app/dsp/loomplug.h LP_ENGINES: the added plugins at most)
+ENGINES = 4                                # (app/dsp/loomplug.h LP_ENGINES: the added engines at most)
+EFFECTS = 4                                # (LP_EFFECTS: the added effects at most)
+ADDED = (2, 3)                             # (PL_XINFO's kinds: an added engine, an added effect)
 ALIASES = {"cane": "braids", "voile": "braids", "slice": "sample", "drum": "kit", "drums": "kit"}
 RC = {1: "size or offset", 2: "erase failed", 3: "write failed", 4: "another plugin is there",
       6: "the written data is wrong", 7: "the flash there is not erased"}
@@ -70,7 +72,8 @@ def check(r, what):
 def area(link):
     """-> what the plugins' area holds (app/plugins.c PL_XINFO, PL_XMAP): {abi, align, units, lo (its flash offset),
     build (the build's plugin id), end (where the firmware's plugins end: a firmware update writes up to there),
-    plugs: [{kind (1 the build's, 2 added), id (its index, or the engine it runs as: 0 none yet), at (area offset),
+    plugs: [{kind (1 the build's, 2 an added engine, 3 an added effect), id (its index, or what it runs as: an engine's
+    number, an effect's place (app/dsp/efx.h EF_PLUG0..); 0 none yet), at (area offset),
     size, live, running, whole; added: pid (its plugin id), name}], erased: [a unit's bytes all erased]}; None: a
     firmware without that"""
     try:
@@ -87,7 +90,7 @@ def area(link):
         p = {"kind": r[a], "id": r[a + 1], "at": num(r[a + 2:a + 4]) * align, "size": num(r[a + 4:a + 7]),
              "live": bool(r[a + 7] & 1), "running": bool(r[a + 7] & 2), "whole": bool(r[a + 7] & 4), "name": None}
         a += 8
-        if p["kind"] == 2:
+        if p["kind"] in ADDED:
             if len(r) < a + 15:
                 return None
             p["pid"] = num(r[a:a + 4])
@@ -165,7 +168,7 @@ def install(link, k, name, image, images=None):
     near = [p for p in a["plugs"] if p["live"] and not (p["kind"] == 1 and p["id"] == k) and
             secs & set(sectors_of(p["at"], p["at"] + p["size"]))]
     for p in near:
-        if p["kind"] == 2:
+        if p["kind"] in ADDED:
             sys.exit(f"{name}: {p['name']} is in its space: uninstall {p['name']}, install {name}, then "
                      f"{p['name']} again")
         if not images or p["id"] not in images:
@@ -186,8 +189,8 @@ def install(link, k, name, image, images=None):
 
 
 def read_lplug(path):
-    """a .lplug file (tools/plugin_pack.py) -> {abi, engine (the one it would like, 0 any), id, name, size, base,
-    image, relocs}"""
+    """a .lplug file (tools/plugin_pack.py) -> {abi, kind ("engine" or "effect"), engine (the one it would like, 0
+    any), id, name, size, base, image, relocs}"""
     with zipfile.ZipFile(path) as z:
         f = dict(line.split(" ", 1) for line in z.read("index.txt").decode().splitlines())
         if f.get("lplug") != "2":
@@ -197,7 +200,8 @@ def read_lplug(path):
         raise ValueError(f"{path}: cut short")
     if "id" not in f:
         raise ValueError(f"{path}: built before plugin ids: build it again (tools/plugin_pack.py)")
-    return {"abi": int(f["abi"]), "engine": int(f["engine"]), "id": int(f["id"]), "name": f["name"], "size": len(blob),
+    return {"abi": int(f["abi"]), "kind": f.get("kind", "engine"), "engine": int(f["engine"]), "id": int(f["id"]),
+            "name": f["name"], "size": len(blob),
             "base": int(f["base"]), "image": blob, "relocs": list(struct.unpack(f"<{len(rel) // 4}I", rel))}
 
 
@@ -253,11 +257,12 @@ def free_kb(a):
 
 
 def added(link):
-    """the added plugins that are there: [{engine (0: none till a restart), id, name, at, size, running}]; None: a
-    firmware without them"""
+    """the added plugins that are there: [{kind ("engine", "effect"), engine (what it runs as: 0 none till a
+    restart), id, name, at, size, running}]; None: a firmware without them"""
     a = area(link)
-    return None if a is None else [{"engine": p["id"], "id": p["pid"], "name": p["name"], "at": p["at"],
-                                    "size": p["size"], "running": p["running"]} for p in a["plugs"] if p["kind"] == 2]
+    return None if a is None else [{"kind": "effect" if p["kind"] == 3 else "engine", "engine": p["id"], "id": p["pid"],
+                                    "name": p["name"], "at": p["at"], "size": p["size"], "running": p["running"]}
+                                   for p in a["plugs"] if p["kind"] in ADDED]
 
 
 def add(link, plug):
@@ -268,10 +273,12 @@ def add(link, plug):
         sys.exit("no answer: is the FM-1 running a LOOM-8 build that takes added plugins?")
     if a["abi"] != plug["abi"]:
         sys.exit(f"{name}: built for plugin interface {plug['abi']}, the firmware has {a['abi']}: build it again")
-    old = [p for p in a["plugs"] if p["kind"] == 2 and p["pid"] == plug["id"]]   # (an older one: replaced)
-    others = [p["name"] for p in a["plugs"] if p["kind"] == 2 and p["pid"] != plug["id"]]
-    if len(others) >= ENGINES:
-        sys.exit(f"{name}: {ENGINES} added plugins at most, and {', '.join(others)} are installed: uninstall one")
+    kind = 3 if plug.get("kind") == "effect" else 2
+    old = [p for p in a["plugs"] if p["kind"] in ADDED and p["pid"] == plug["id"]]   # (an older one: replaced)
+    others = [p["name"] for p in a["plugs"] if p["kind"] == kind and p["pid"] != plug["id"]]
+    most, what = (EFFECTS, "effects") if kind == 3 else (ENGINES, "engines")
+    if len(others) >= most:
+        sys.exit(f"{name}: {most} added {what} at most, and {', '.join(others)} are installed: uninstall one")
     for p in old:
         check(link.req(XREMOVE, [p["at"] // a["align"] & 0x7F, p["at"] // a["align"] >> 7], 10.0),
               f"{name}: remove the old one")
@@ -287,7 +294,7 @@ def add(link, plug):
                                                               (at + off) >> 14 & 0x7F] + data, 5.0), name):
         sys.exit(f"{name}: not erased where it goes")
     got = area(link)                           # (listed once it is whole and its CRC right)
-    if not got or not any(p["kind"] == 2 and p["at"] == at and p["pid"] == plug["id"] for p in got["plugs"]):
+    if not got or not any(p["kind"] in ADDED and p["at"] == at and p["pid"] == plug["id"] for p in got["plugs"]):
         sys.exit(f"{name}: check: it is not whole where it was written")
     return at
 
@@ -318,12 +325,12 @@ def run(link, command, words, pack):
     if files and command != "install":
         sys.exit("uninstall a plugin by its name, not its file")
     a = area(link)
-    extra = [p for p in a["plugs"] if p["kind"] == 2] if a else []
+    extra = [p for p in a["plugs"] if p["kind"] in ADDED] if a else []
     if command == "list" and a:
         for p in extra:
             state = "installed" if p["running"] else "installed, plays after a restart"
-            print(f"{p['name']:9} {p['size'] / 1024:5.1f} KB  {state:33} added"
-                  + (f", engine {p['id']}" if p["id"] else ""))
+            print(f"{p['name']:9} {p['size'] / 1024:5.1f} KB  {state:33} added "
+                  + ("effect" if p["kind"] == 3 else "engine" + (f" {p['id']}" if p["id"] else "")))
         print(f"free for added plugins: {free_kb(a)} KB")
     if command == "uninstall":
         gone = [p for p in extra if p["name"] in words]

@@ -10,10 +10,15 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "../names.h"
+#include "plug.h"
+#include "loomplug.h"                          /* (the added effects: lp_fx_desc_t) */
 
 /* ---- the catalog: numbers fixed, a new effect only ever appended ---- */
 enum { EF_OFF, EF_DRIVE, EF_RAT, EF_FOLD, EF_CRUSH, EF_RING, EF_TILT, EF_TAPE, EF_SAMPLER, EF_LOFI, EF_TREMOLO,
-       EF_PHASER, EF_UNIVIBE, EF_CHORUS, EF_JUNO, EF_AUTOWAH, EF_DELAY, EF_RUMBLE, EF_REVERB, EF_GATE, NEF };
+       EF_PHASER, EF_UNIVIBE, EF_CHORUS, EF_JUNO, EF_AUTOWAH, EF_DELAY, EF_RUMBLE, EF_REVERB, EF_GATE,
+       EF_PLUG0, EF_PLUG1, EF_PLUG2, EF_PLUG3, NEF };   /* (EF_PLUG0..: the added effect plugins' places, 2027-01) */
+_Static_assert(NEF == EF_PLUG0 + LP_EFFECTS, "a place each for the added effects (loomplug.h)");
+#define NEF_OWN EF_PLUG0                     /* the firmware's own (and its effect plugins'), EFX_ORDER's */
 enum { EFG_NONE, EFG_DIRT, EFG_COLOR, EFG_MOVE, EFG_SPACE, NEFG };   /* the groups (PRESETS steps through them) */
 NAMES_EXT(EFG_NAME, NEFG);
 /* how a knob's value reads: 00..99, a percentage, bipolar (64 = 0), the LFO's rate (synced divisions, then Hz), one of
@@ -34,9 +39,30 @@ typedef struct {
     uint8_t xdef[4];                         /* the extras' */
 } efx_info_t;
 extern const efx_info_t EFX[NEF];
+/* the plugin each effect's code is in (dsp/plug.h: dirt, motion, delay, reverb; NPLUG: the firmware's own, off). One
+ * whose plugin is not installed passes dry (a send's: silent), takes no memory and is not offered */
+extern const uint8_t EFX_PLUG[NEF];
+int efx_here(int ef);                        /* (out of line: the audio's RAM code calls it, from the flash) */
+/* ---- the added effects (loomplug.h lp_fx_desc_t): four places, EF_PLUG0 .., given out at the start (plugins.c, as
+ * the added engines' are). A slot with one keeps its plugin's id in its four extras: efx_bind (a project, a preset
+ * opened) moves it to the place its plugin has here; not installed, to a free place (silent, its values kept) or,
+ * none free, where it is (silent: efx_lp_mine) ---- */
+void efx_lp_set(int p, const lp_fx_desc_t *d, uint32_t id);   /* place p (0..LP_EFFECTS-1): its plugin and id (0 none) */
+const lp_fx_desc_t *efx_lp(int ef);          /* the plugin at ef's place (0: none, or not an added one's) */
+uint32_t efx_lp_id(int ef);
+int efx_lp_mine(int ef, const uint8_t *x);   /* a slot's extras x[4] hold ef's plugin's id */
+void efx_bind(uint8_t *ef, uint8_t *x);      /* a slot's effect and its extras onto the plugins here */
+const char *efx_lp_text(int p, int k);       /* place p's name (k 0) and its knobs' (1..3): names.h NM_FX0 */
+int efx_group(int ef);                       /* its group (EFG_*) */
+int efx_kind(int ef, int k);                 /* knob k's (0..2) kind (EK_*) */
+int efx_def(int ef, int k);                  /* a new one's knob (k 0..2) or extra (3..6: an added one's, its id) */
+int efx_mix_def(int ef);                     /* an added one's mix as it comes (-1: the firmware's own choice) */
+int efx_lp_blocks(int ef);                   /* the pool's blocks an added one asks for */
 NAMES_EXT(EF_N, NEF);                       /* their names */
-extern const uint8_t EFX_ORDER[NEF];         /* the effects as the list shows them and PRESETS turns through them, their groups
+extern const uint8_t EFX_ORDER[NEF_OWN];     /* the effects as the list shows them and PRESETS turns through them, their groups
                                               * together (their numbers are what is saved, a new one's always the last) */
+int efx_order(int i);                        /* the list's i-th (0..NEF-1): EFX_ORDER, each added effect after the last
+                                              * of its group */
 const char *efx_knob_name(int ef, int k);    /* k 0..2 a knob ("-": none), 3..6 an extra (0: none) */
 const char *efx_knob_word(int ef, int mode, int k);   /* the same, in the reverb's mode (the plate's knob 2 its motion,
                                                        * shimmer's damp its shimmer) */
@@ -335,6 +361,8 @@ typedef struct {
 #define EFX_GLIDE_N 441.0f                       /* the glides' time, frames (10 ms): a call of n frames goes
                                                   * n / (n + EFX_GLIDE_N) of the way */
 void efx_slot_run(efx_slot_t *sl, int both, float bpm, const float *in, int16_t *mem, float *bl, float *br, uint32_t n);
+int efx_slot_awake(const efx_slot_t *sl, const int16_t *mem);   /* a track's slot still rings: its delay, its reverb
+                                                 * (its memory's states), an added effect's tail (its run() said so) */
 /* the effect a slot runs this block (its caller's, before its memory): ef (the reverb in mode) wanted; one running
  * while the sound plays (live) that it changes from runs a block more, fading to dry (fo set: the caller leaves its
  * knobs, mix and extras as they were), then ef from dry. Returns the effect to run */

@@ -29,21 +29,22 @@ function send(frame) {
 const link = new Link(input, { send });
 const restart = () => link.req(0, []);
 const pack = await readPack(new Uint8Array(readFileSync(packFile)));
-assert.equal(pack.plugs.length, 11);
+const N = 15, ALL = (1 << N) - 1;                  // (the build's plugins: tools/plugin_build.py NAMES)
+assert.equal(pack.plugs.length, N);
 
 let i = await pluginInfo(link);
-assert.deepEqual([i.build, i.count, i.running, i.stored, i.kept], [pack.build, 11, 0, 0, 0]);
+assert.deepEqual([i.build, i.count, i.running, i.stored, i.kept], [pack.build, N, 0, 0, 0]);
 for (const p of pack.plugs) await installPlugin(link, p, () => {}, pack.plugs);
 i = await pluginInfo(link);
-assert.deepEqual([i.running, i.stored], [0, 0x7FF], "stored, not running before a restart");
+assert.deepEqual([i.running, i.stored], [0, ALL], "stored, not running before a restart");
 await restart();
-assert.equal((await pluginInfo(link)).running, 0x7FF);
+assert.equal((await pluginInfo(link)).running, ALL);
 await assert.rejects(installPlugin(link, pack.plugs[0]), /another plugin is there/, "no write over a running plugin");
 await removePlugin(link, pack.plugs[7]);
 i = await pluginInfo(link);
-assert.deepEqual([i.running, i.stored, i.kept], [0x77F, 0x77F, 0x80], "gone at once, its bytes kept");
+assert.deepEqual([i.running, i.stored, i.kept], [ALL ^ 0x80, ALL ^ 0x80, 0x80], "gone at once, its bytes kept");
 assert.deepEqual(await installPlugin(link, pack.plugs[7]), [], "back over its own bytes");
-assert.equal((await pluginInfo(link)).stored, 0x7FF);
+assert.equal((await pluginInfo(link)).stored, ALL);
 await assert.rejects(readPack(new Uint8Array(100)), /not a plugin pack/);
 const plug = await readPlug(new Uint8Array(readFileSync(plugFile)));
 const ABI = Number(/#define LP_ABI (\d+)u/.exec(readFileSync(new URL("../../app/dsp/loomplug.h", import.meta.url), "utf8"))[1]);
@@ -65,6 +66,25 @@ x = await addedInfo(link);
 assert.equal(x.plugs.length, 1, "the same id: replaced");
 assert.deepEqual([x.plugs[0].running, x.plugs[0].engine], [true, 15], "the engine it would like");
 await assert.rejects(addPlugin(link, { ...plug, abi: 1 }), /interface/);
+{ // effects: counted apart from the engines, four at most, placed at the effect places (kind 3)
+  const FX = Number(/#define LP_FX (0x[0-9A-Fa-f]+)u/.exec(readFileSync(new URL("../../app/dsp/loomplug.h", import.meta.url), "utf8"))[1]);
+  const fx = (k) => {   // (grand's image made an effect: its descriptor's kind, the header's id; the firmware reads both)
+    const image = Uint8Array.from(plug.image), v = new DataView(image.buffer);
+    v.setUint32(8, 0x1000 + k, true);
+    image.fill(0, 36, 48).set(new TextEncoder().encode(`fx${k}`), 36);
+    v.setUint32(v.getUint32(24, true) - 0x1000000 - plug.base + 4, FX, true);
+    return { ...plug, image, kind: "effect", id: 0x1000 + k, engine: 0, name: `fx${k}` };
+  };
+  for (const p of pack.plugs) await removePlugin(link, p);   // (room for them: the test's area is small)
+  for (let k = 0; k < 4; k++) await addPlugin(link, fx(k));
+  await assert.rejects(addPlugin(link, fx(4)), /4 added effects at most/);
+  await restart();
+  x = await addedInfo(link);
+  assert.deepEqual(x.plugs.filter((p) => p.kind === "effect").map((p) => p.name).sort(), ["fx0", "fx1", "fx2", "fx3"]);
+  assert.equal(x.plugs.filter((p) => p.kind === "engine").length, 1, "the engine beside them");
+  for (const p of x.plugs.filter((q) => q.kind === "effect")) await removeAdded(link, p);
+  x = await addedInfo(link);
+}
 await removeAdded(link, x.plugs[0]);
 assert.equal((await addedInfo(link)).plugs.length, 0);
 dev.stdin.end();

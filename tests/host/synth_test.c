@@ -39,6 +39,9 @@
 #undef LP_SYMBOL
 #define LP_SYMBOL vz_plugin
 #include "../../plugins/vz/vz.c"
+#undef LP_SYMBOL
+#define LP_SYMBOL verb_plugin                  /* an added effect (plugins/verb) */
+#include "../../plugins/verb/verb.c"
 #define slot_room(s, t, q) (!synth_slot_wait(s, (t) * 2 + (q)))   /* track t's slot q has its memory */
 /* the character's types (slot 1's dirt and color, the catalog's numbers: CT_EF) */
 enum { CT_OFF, CT_DRIVE, CT_FOLD, CT_CRUSH, CT_RING, CT_TILT, CT_TAPE, CT_SAMPLER, NCT };
@@ -2584,7 +2587,7 @@ static void insert_tests(void)
         static float off[30 * N], flat[30 * N];   /* (off; a flat tilt: on the bus, the bus's gain gliding in) */
         int ok = 1;
         for (int q = 0; q < 2; q++)
-            for (int ty = 0; ty < NEF; ty++) {
+            for (int ty = 0; ty < NEF_OWN; ty++) {
                 float pk = 0.0f;
                 double e = 0.0, d = 0.0, dd = 0.0;
                 reset();
@@ -3441,6 +3444,116 @@ static void plugin_preset_tests(void)
           !synth_plugin_presets_set(EG_KNIT, GRAND_PRESETS, GRAND_PRESETS_LEN));
     check("plugin presets: taken again", synth_plugin_presets_set(EG_PLUG0, GRAND_PRESETS, GRAND_PRESETS_LEN) &&
           preset_here(first));
+}
+/* the effects as plugins: an added one (verb) in a track's slot, found by the id in its extras; the firmware's own
+ * taken away (dsp/efx.h efx_here) */
+static double fx_run(int t, int q, int ef, int notes, double *tail)   /* a chord through slot q: its energy, and the
+                                                  * tail's from 0.3 s after the notes end */
+{
+    int finite = 1;
+    double e = 0.0;
+    reset();
+    if (ef >= 0)
+        slot_set(t, q, ef);
+    if (ef >= EF_PLUG0)                          /* (its id in the extras, as choosing it does) */
+        for (int j = 0; j < 4; j++)
+            par[t][TP_SLOT[q][SL_X1 + j]] = (uint8_t)efx_def(ef, 3 + j);
+    synth_init(S, par);
+    synth_tempo(S, 120.0f);
+    for (int k = 0; notes && k < 3; k++)
+        synth_note_on(S, t, 55 + 4 * k, 100, 0, (uint32_t)(1 + k));
+    for (int b = 0; b < 40; b++) {
+        block(N, &finite);
+        for (int i = 0; i < N; i++)
+            e += (double)L[i] * (double)L[i] + (double)R[i] * (double)R[i];
+    }
+    for (int k = 0; k < 3; k++)
+        synth_note_off(S, t, (uint32_t)(1 + k));
+    *tail = 0.0;
+    for (int b = 0; b < 120; b++) {
+        block(N, &finite);
+        for (int i = 0; b >= 60 && i < N; i++)
+            *tail += (double)L[i] * (double)L[i] + (double)R[i] * (double)R[i];
+    }
+    return finite ? e : -1.0;
+}
+static void fx_plugin_tests(void)
+{
+    const uint32_t ID = 0x0ABCDEF;
+    double dry, wet, off, tl_dry, tl, tl_off, t0;
+    uint8_t ef, x[4];
+    efx_lp_set(0, &verb_plugin, ID);
+    dry = fx_run(0, 1, EF_OFF, 1, &tl_dry);
+    wet = fx_run(0, 1, EF_PLUG0, 1, &tl);
+    printf("    verb in slot 2: %.1f dB from dry, its tail %.1f dB (dry's %.1f)\n", 10.0 * log10(wet / dry),
+           10.0 * log10(tl + 1e-30), 10.0 * log10(tl_dry + 1e-30));
+    check("effect plugins: an added one in a slot sounds, finite, and changes the sound", wet > 0.0 &&
+          fabs(10.0 * log10(wet / dry)) > 0.1 && slot_room(S, 0, 1));
+    check("effect plugins: its tail keeps the track's slot running after the notes end", tl > 1e3 * (tl_dry + 1e-20));
+    check("effect plugins: its memory from the pool (its own blocks)", efx_need(EF_PLUG0, 0, 0) ==
+          (int)((sizeof(verb_t) + EFX_BLOCK - 1) / EFX_BLOCK) && efx_need(EF_PLUG0, 0, 1) == efx_need(EF_PLUG0, 0, 0));
+    check("effect plugins: its knobs' names, defaults and kind, no extras", !strcmp(efx_knob_name(EF_PLUG0, 0), "size") &&
+          !strcmp(efx_knob_name(EF_PLUG0, 2), "width") && !efx_knob_name(EF_PLUG0, 3) && efx_def(EF_PLUG0, 0) == 80 &&
+          efx_kind(EF_PLUG0, 1) == EK_PCT && efx_mix_def(EF_PLUG0) == 40 && efx_mix_def(EF_REVERB) < 0);
+    {
+        int after = -1, i;
+        for (i = 0; i < NEF && efx_order(i) != EF_PLUG0; i++)
+            ;
+        after = i > 0 ? efx_order(i - 1) : -1;
+        check("effect plugins: listed in its group (space), after the firmware's own", efx_group(EF_PLUG0) == EFG_SPACE &&
+              after == EF_REVERB && !strcmp(nm_at(EF_N, EF_PLUG1), "added 2"));
+    }
+    reset();                                     /* (another plugin's id in its extras: dry) */
+    slot_set(0, 1, EF_PLUG0);
+    for (int j = 0; j < 4; j++)
+        par[0][TP_SLOT[1][SL_X1 + j]] = (uint8_t)((ID + 1) >> (7 * j) & 127);
+    {
+        int finite = 1;
+        double e = 0.0;
+        synth_init(S, par);
+        synth_tempo(S, 120.0f);
+        for (int k = 0; k < 3; k++)
+            synth_note_on(S, 0, 55 + 4 * k, 100, 0, (uint32_t)(1 + k));
+        for (int b = 0; b < 40; b++) {
+            block(N, &finite);
+            for (int i = 0; i < N; i++)
+                e += (double)L[i] * (double)L[i] + (double)R[i] * (double)R[i];
+        }
+        check("effect plugins: a slot holding another plugin's id leaves the sound as it is (through the track's bus)",
+              fabs(10.0 * log10(e / dry)) < 0.2);
+    }
+    efx_lp_set(0, 0, 0);
+    off = fx_run(0, 1, EF_PLUG0, 1, &tl_off);
+    check("effect plugins: its plugin gone, the slot dry, no memory, not offered", fabs(off - dry) < 1e-6 * dry &&
+          efx_need(EF_PLUG0, 0, 0) == 0 && !efx_here(EF_PLUG0));
+    efx_lp_set(2, &verb_plugin, ID);             /* (the next start: at another place) */
+    ef = EF_PLUG0;
+    for (int j = 0; j < 4; j++)
+        x[j] = (uint8_t)(ID >> (7 * j) & 127);
+    efx_bind(&ef, x);
+    check("effect plugins: a slot found its plugin at its place here (efx_bind)", ef == EF_PLUG2 &&
+          efx_lp_mine(EF_PLUG2, x));
+    x[0] ^= 1;
+    ef = EF_PLUG2;
+    efx_bind(&ef, x);
+    check("effect plugins: one not installed goes to a free place (silent, its values kept)", ef == EF_PLUG0 &&
+          !efx_lp_mine(ef, x));
+    ef = EF_REVERB;
+    efx_bind(&ef, x);
+    check("effect plugins: the firmware's own left as they are", ef == EF_REVERB);
+    efx_lp_set(2, 0, 0);
+    /* the firmware's own effects, their plugin taken away: dry, no memory, not offered; back, as before */
+    wet = fx_run(0, 1, EF_REVERB, 1, &t0);
+    synth_plugins &= ~(1u << PL_REVERB);
+    off = fx_run(0, 1, EF_REVERB, 1, &tl_off);
+    check("effect plugins: the reverb's plugin taken away, a slot with it dry, no memory", fabs(off - dry) < 1e-6 * dry &&
+          !efx_here(EF_REVERB) && !efx_here(EF_RUMBLE) && efx_need(EF_REVERB, RV_LUSH, 1) == 0 && efx_here(EF_DELAY));
+    synth_plugins &= ~(1u << PL_DIRT);
+    off = fx_run(0, 0, EF_DRIVE, 1, &tl_off);
+    check("effect plugins: the dirt's taken away, slot 1's drive dry (on the voices too)", fabs(off - dry) < 1e-6 * dry);
+    synth_plugins = 0xFFFFFFFFu;
+    off = fx_run(0, 1, EF_REVERB, 1, &tl_off);
+    check("effect plugins: the reverb back, as it was", off == wet);
 }
 static void kit_char_tests(void)
 {
@@ -4922,6 +5035,7 @@ int main(void)
     plugin_preset_tests();
     bus_split_tests();
     insert_tests();
+    fx_plugin_tests();
     lowcut_tests();
     preset_table_tests();
     kit_char_tests();

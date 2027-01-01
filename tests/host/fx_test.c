@@ -17,6 +17,10 @@
 #include "fx_old.h"
 #include "fastmath.h"
 #include "instr_count.h"                       /* instr_now, ns_now */
+#undef LP_SYMBOL
+#define LP_SYMBOL verb_plugin                   /* an added effect (plugins/verb), built into the test */
+#include "../../plugins/verb/verb.c"
+volatile uint32_t synth_plugins = 0xFFFFFFFFu;   /* (every plugin there: synth.c's, not linked here; dsp/plug.h) */
 
 #define SR 44100
 #define BLK 64
@@ -326,7 +330,7 @@ static void level_match(void)
     int ok = 1;
     printf("-- every effect in a track's slot at its defaults against the dry, dB (pink noise / a note at -18 dBFS;\n"
            "   full mix, mix 100): within 1.5 dB on average, 3 dB each\n");
-    for (int ef = 1; ef < NEF; ef++) {
+    for (int ef = 1; ef < NEF_OWN; ef++) {
         float a = level_db(ef, 0, 127), b = level_db(ef, 1, 127), c = level_db(ef, 0, 100), d = level_db(ef, 1, 100);
         int good = fm_fabsf(a + b) <= 3.0f && fm_fabsf(c + d) <= 3.0f && fm_fabsf(a) <= 3.0f && fm_fabsf(b) <= 3.0f &&
                    fm_fabsf(c) <= 3.0f && fm_fabsf(d) <= 3.0f;
@@ -339,6 +343,53 @@ static void level_match(void)
         ok &= good;
     }
     check("every effect at its defaults as loud as the dry (within 1.5 dB)", ok);
+}
+
+/* an added effect (loomplug.h) on a send: its wet return; another plugin's id in its extras, or its plugin gone:
+ * silent (a send returns its effect alone) */
+static void fx_plugin_test(void)
+{
+    static float in[BLK], ol[BLK], orr[BLK], z[1];
+    const uint32_t ID = 0x1234567;
+    const uint8_t k[3] = {80, 50, 110};
+    double e[3] = {0.0, 0.0, 0.0};
+    int finite = 1, awake = 1;
+    efx_lp_set(0, &verb_plugin, ID);
+    for (int c = 0; c < 3; c++) {                /* (0 its plugin; 1 another's id; 2 its plugin gone) */
+        uint8_t x[4];
+        for (int j = 0; j < 4; j++)
+            x[j] = (uint8_t)(ID >> (7 * j) & 127u);
+        x[0] ^= (uint8_t)(c == 1);
+        if (c == 2)
+            efx_lp_set(0, 0, 0);
+        fx_init(fx);
+        fx_tempo(fx, 120.0f);
+        fx_set(fx, EF_PLUG0, k, x);
+        fx_memory(fx, efx_pool[0], fx_need(fx));
+        fx_process(fx, z, z, z, 0);
+        while (fx_memory(fx, efx_pool[0], fx_need(fx)))
+            fx_process(fx, z, z, z, 0);
+        for (int b = 0; b < SR / BLK; b++) {
+            for (int i = 0; i < BLK; i++)
+                in[i] = b * BLK + i < SR / 5 ? 0.3f * noise() : 0.0f;
+            memset(ol, 0, sizeof ol);
+            memset(orr, 0, sizeof orr);
+            fx_process(fx, in, ol, orr, BLK);
+            for (int i = 0; i < BLK; i++) {
+                finite &= ol[i] == ol[i] && orr[i] == orr[i];
+                e[c] += (double)ol[i] * (double)ol[i] + (double)orr[i] * (double)orr[i];
+            }
+        }
+        if (c == 2)
+            awake = fx_awake(fx);
+    }
+    printf("  verb on a send: %.1f dB; another's id %.1f, its plugin gone %.1f\n",
+           (double)(3.0103f * fm_log2f((float)e[0] + 1e-30f)), (double)(3.0103f * fm_log2f((float)e[1] + 1e-30f)),
+           (double)(3.0103f * fm_log2f((float)e[2] + 1e-30f)));
+    check("an added effect on a send: its return, finite, its own memory", finite && e[0] > 1.0 &&
+          efx_need(EF_PLUG0, 0, 1) == 0 /* (gone by now) */);
+    check("an added effect on a send: another plugin's id, or its plugin gone: silent, asleep", e[1] == 0.0 &&
+          e[2] == 0.0 && !awake);
 }
 
 /* the gate (EF_GATE): each open step starts on its place in the song, at any rate and swing, whatever pieces the render
@@ -470,6 +521,7 @@ int main(void)
     run_t r;
 
     gate_test();
+    fx_plugin_test();
     jet_test();
 
     printf("-- every effect at its defaults on an impulse and a noise burst (peak, RMS of the 3 s, the second\n"

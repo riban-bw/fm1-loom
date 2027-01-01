@@ -20,6 +20,9 @@ import loom_plugins as lp  # noqa: E402
 from plugin_pack import id_of  # noqa: E402
 
 samples = (ROOT / "app" / "samples.c").read_text()
+# the added effects' first place (app/dsp/efx.h: the catalog's EF_* up to it)
+_efx = (ROOT / "app" / "dsp" / "efx.h").read_text()
+EF_PLUG0 = _efx[_efx.index("enum { EF_OFF"):_efx.index("EF_PLUG0")].count(",")
 
 
 def cut(start, end):
@@ -47,6 +50,10 @@ static uint32_t eng_id[LP_ENGINES];
 static void synth_plugin_id_set(int e, uint32_t id) { eng_id[e - LP_ID_FIRST] = id; }
 static const uint8_t *eng_ps[LP_ENGINES];
 static int synth_plugin_presets_set(int e, const uint8_t *ps, uint32_t len) { (void)len; eng_ps[e - LP_ID_FIRST] = ps; return 1; }
+enum { EF_PLUG0 = /*EF_PLUG0*/ };                 /* (dsp/efx.h's: the added effects' places) */
+static const lp_fx_desc_t *fxd[LP_EFFECTS];
+static uint32_t fx_id[LP_EFFECTS];
+static void efx_lp_set(int p, const lp_fx_desc_t *d, uint32_t id) { fxd[p] = d; fx_id[p] = d ? id : 0u; }
 static const uint32_t SLOT_OFF[NPLUG] = {/*OFFS*/}, SLOT_SIZE[NPLUG] = {/*SIZES*/};
 #define PLUG_SLOT_OFF(k) SLOT_OFF[k]
 #define PLUG_SLOT_SIZE(k) SLOT_SIZE[k]
@@ -120,7 +127,8 @@ BUILD = 0x1234ABCD
 SECTOR = 0x1000
 ALIGN = 64
 AREA = 0x1D000
-NAMES = "knit rayon jacquard bellows braids sample tulle lace tartan acid kit".split()
+NAMES = "knit rayon jacquard bellows braids sample tulle lace tartan acid kit dirt motion delay reverb".split()
+ALL = (1 << len(NAMES)) - 1               # (every one of the build's there)
 SIZES = [(32 + 100 + 900 * k + ALIGN - 1) // ALIGN * ALIGN for k in range(len(NAMES))]   # (packed, as the build does)
 OFFS = [sum(SIZES[:k]) for k in range(len(NAMES))]
 XIP = 0x1000000
@@ -157,9 +165,12 @@ RELOCS = (48 + 16, 48 + 101)                      # two words of each that hold 
 ABI = int(re.search(r"#define LP_ABI (\d+)u", (ROOT / "app" / "dsp" / "loomplug.h").read_text()).group(1))
 
 
+FX = int(re.search(r"#define LP_FX (0x[0-9A-Fa-f]+)u", (ROOT / "app" / "dsp" / "loomplug.h").read_text()).group(1), 16)
+
+
 def lplug(path, name, engine, body_len, abi=ABI):
     """a .lplug as tools/plugin_pack.py writes it, its code made up: two words in it hold its own addresses; its
-    descriptor at its start, the engine it would like there (0 any), its id its name's"""
+    descriptor at its start, the engine it would like there (0 any; FX: an effect), its id its name's"""
     body = bytearray(random.Random(name + str(body_len)).randrange(256) for _ in range(body_len))
     struct.pack_into("<2I", body, 0, abi, engine)
     for i, r in enumerate(RELOCS):
@@ -168,8 +179,9 @@ def lplug(path, name, engine, body_len, abi=ABI):
     head = struct.pack("<9I12s", 0x32584C4C, abi, pid, BASE, body_len, zlib.crc32(body), XIP + BASE + 48, 0,
                        0xFFFFFFFF, name.encode())
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("index.txt", f"lplug 2\nabi {abi}\nengine {engine}\nid {pid}\nname {name}\nsize {48 + body_len}\n"
-                                f"base {BASE}\npresets 0\n")
+        kind = "effect" if engine == FX else "engine"
+        z.writestr("index.txt", f"lplug 2\nabi {abi}\nkind {kind}\nengine {0 if engine == FX else engine}\nid {pid}\n"
+                                f"name {name}\nsize {48 + body_len}\nbase {BASE}\npresets 0\n")
         z.writestr("image.bin", head + bytes(body))
         z.writestr("relocs.bin", struct.pack("<2I", *RELOCS))
     return str(path)
@@ -208,8 +220,17 @@ def added_tests(link, d, pack):
     lp.run(link, "install", [lplug(d / "other.lplug", "other", 15, 500)], None)
     lp.run(link, "install", [lplug(d / "anyone.lplug", "anyone", 0, 300)], None)
     refused(lambda: lp.run(link, "install", [lplug(d / "fifth.lplug", "fifth", 16, 200)], None),
-            "four added plugins at most")
+            "four added engines at most")
+    fxs = [lplug(d / f"fx{k}.lplug", f"fx{k}", FX, 200 + 40 * k) for k in range(5)]
+    for f in fxs[:4]:                             # (the effects counted apart from the engines)
+        lp.run(link, "install", [f], None)
+    refused(lambda: lp.run(link, "install", [fxs[4]], None), "four added effects at most")
+    assert all(p["kind"] == "effect" and not p["engine"] for n, p in extra().items() if n.startswith("fx"))
     link.req(0, [])
+    places = sorted((p["id"], p["engine"]) for n, p in extra().items() if p["kind"] == "effect")
+    assert [e for _, e in places] == list(range(EF_PLUG0, EF_PLUG0 + 4)), f"the effects' places, lowest id first {places}"
+    lp.run(link, "uninstall", [f"fx{k}" for k in range(4)], None)
+    assert all(p["kind"] == "engine" for p in extra().values())
     ran = {n: p["engine"] for n, p in extra().items()}
     first, second = sorted(["grand", "other"], key=id_of)
     assert ran[first] == 15 and ran["twin"] == 18, f"two would like 15: the lower id has it {ran}"
@@ -234,7 +255,7 @@ def added_tests(link, d, pack):
     lp.run(link, "install", ["all"], pack)
     assert link.erases() == e0, "the build's plugins came back where they were: no erase"
     link.req(0, [])
-    assert lp.info(link)[2:] == (0x7FF, 0x7FF, 0) and len(extra()) == 2, "the build's plugins beside the added ones"
+    assert lp.info(link)[2:] == (ALL, ALL, 0) and len(extra()) == 2, "the build's plugins beside the added ones"
     assert link.req(lp.XERASE, [0, 1])[-1] == 4, "no erasing a plugin of the build's"
     refused(lambda: lp.run(link, "install", [lplug(d / "big.lplug", "big", 16, 90000)], None), "no room")
     lp.run(link, "list", [], pack)
@@ -249,7 +270,7 @@ def added_tests(link, d, pack):
     assert not extra(), "gone at once"
     lp.run(link, "install", ["all"], pack)
     link.req(0, [])
-    assert lp.info(link)[2:] == (0x7FF, 0x7FF, 0), "their sectors erased, those beside them written again"
+    assert lp.info(link)[2:] == (ALL, ALL, 0), "their sectors erased, those beside them written again"
     fl = link.flash()
     for k in range(len(NAMES)):
         assert fl[OFFS[k] + 32:OFFS[k] + SIZES[k]][:len(image(k, 100 + 900 * k)) - 32] == image(k, 100 + 900 * k)[32:]
@@ -264,7 +285,7 @@ def main():
         c, exe = Path(d) / "t.c", Path(d) / "t"
         c.write_text(HARNESS.replace('#include "plugins.c"', '#include "plugins.c"\n'
                                      f"static void plug_expect_set(void) {{ *(uint32_t *)&plug_expect[2] = {BUILD}u; }}")
-                     .replace("/*OFFS*/", ", ".join(map(str, OFFS))).replace("/*SIZES*/", ", ".join(map(str, SIZES))))
+                     .replace("/*OFFS*/", ", ".join(map(str, OFFS))).replace("/*EF_PLUG0*/", str(EF_PLUG0)).replace("/*SIZES*/", ", ".join(map(str, SIZES))))
         src = (ROOT / "app" / "plugins.c").read_text().replace("const volatile uint32_t plug_expect", "volatile uint32_t plug_expect")
         (Path(d) / "plugins.c").write_text(src)
         subprocess.run([os.environ.get("CC", "cc"), "-std=c99", "-O1", "-Wall", "-fsanitize=address,undefined",
@@ -281,28 +302,28 @@ def main():
         assert state() == (0x90, 0x90, 0)
         lp.run(link, "install", ["all"], pack)
         link.req(0, [])
-        assert state() == (0x7FF, 0x7FF, 0)
+        assert state() == (ALL, ALL, 0)
         o = OFFS[0]
         assert link.req(lp.XWRITE, [o & 0x7F, o >> 7 & 0x7F, o >> 14] + lp.pack7(b"x"))[-1] == 4, \
             "no write over a plugin that is there"
         e0 = link.erases()
         lp.run(link, "uninstall", ["lace"], pack)
-        assert state() == (0x77F, 0x77F, 0x80), "gone at once, the others stay, its bytes kept"
+        assert state() == (ALL ^ 0x80, ALL ^ 0x80, 0x80), "gone at once, the others stay, its bytes kept"
         assert link.erases() == e0, "no erase to uninstall"
         assert link.req(lp.XREMOVE, lp.units(OFFS[7] + ALIGN))[-1] == 1, "no plugin starts there"
-        assert link.req(lp.XREMOVE, lp.units(OFFS[7]))[-1] == 0 and state() == (0x77F, 0x7FF, 0), \
+        assert link.req(lp.XREMOVE, lp.units(OFFS[7]))[-1] == 0 and state() == (ALL ^ 0x80, ALL, 0), \
             "taken back by its state alone: no write"
-        assert link.req(lp.XREMOVE, lp.units(OFFS[7]))[-1] == 0 and state() == (0x77F, 0x77F, 0x80), "and away again"
+        assert link.req(lp.XREMOVE, lp.units(OFFS[7]))[-1] == 0 and state() == (ALL ^ 0x80, ALL ^ 0x80, 0x80), "and away again"
         lp.install(link, 7, "lace", plugs[7][2])
-        assert state() == (0x77F, 0x7FF, 0) and link.erases() == e0, "back at once, no erase"
+        assert state() == (ALL ^ 0x80, ALL, 0) and link.erases() == e0, "back at once, no erase"
         link.req(0, [])
-        assert state() == (0x7FF, 0x7FF, 0)
+        assert state() == (ALL, ALL, 0)
         link.req(lp.XREMOVE, lp.units(OFFS[1]))
         refused(lambda: lp.install(link, 1, "rayon", image(1, 500, BUILD + 1)), "another build's plugin was taken")
         refused(lambda: lp.run(link, "list", [], (BUILD + 1, plugs)), "another build's pack was taken")
         lp.install(link, 1, "rayon", plugs[1][2], {k: p[2] for k, p in enumerate(plugs)})
         link.req(0, [])
-        assert state() == (0x7FF, 0x7FF, 0), "rewritten over what the other build's left: its sector erased"
+        assert state() == (ALL, ALL, 0), "rewritten over what the other build's left: its sector erased"
         lp.run(link, "list", [], pack)
         added_tests(link, Path(d), pack)
         link.p.stdin.close()

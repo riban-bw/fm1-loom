@@ -41,6 +41,8 @@ typedef int16_t names_t;                              /* one short instruction. 
 #define NM_CC0 0xFF00u                                /* (past every text's place) */
 #define NM_EXT0 0xFF80u                               /* an added plugin's strings (synth.c LP_NAME) */
 #define NM_EXT_N 20u                                  /* each engine's: synth_plugin_name's k 0..19 */
+#define NM_FX0 (NM_EXT0 + 4u * NM_EXT_N)             /* the added effects' (dsp/efx.c efx_lp_text): 4 a place, after the
+                                                       * four added engines' (loomplug.h LP_ENGINES) */
 const char *synth_plugin_name(int engine, int k);
 #define NM_CC(cc) ((name_t)(NM_CC0 + (cc)))
 #define NAMES_RAM(k, t) ((names_t)(NAMES_RAM0 + (k)))

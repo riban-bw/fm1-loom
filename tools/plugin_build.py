@@ -23,14 +23,21 @@ import plugin_pack  # noqa: E402
 import plugins_page  # noqa: E402
 
 # the order is dsp/plug.h's PL_* (saved in each header)
-NAMES = ("knit", "rayon", "jacquard", "bellows", "braids", "sample", "tulle", "lace", "tartan", "acid", "kit")
-ENGINES = {"braids": "cane, voile", "sample": "sample, slice"}
+NAMES = ("knit", "rayon", "jacquard", "bellows", "braids", "sample", "tulle", "lace", "tartan", "acid", "kit",
+         "dirt", "motion", "delay", "reverb")
+# what each holds, where that is not its name (the plugins page and loom_plugins.py list show it); the effects' groups
+# are app/dsp/efx.c EFX_PLUG's
+ENGINES = {"braids": "cane, voile", "sample": "sample, slice",
+           "dirt": "effects: drive, rat, fold, crush, ring, tilt, tape, sampler, lofi",
+           "motion": "effects: tremolo, gate, phaser, univibe, chorus, juno, autowah",
+           "delay": "effect: delay", "reverb": "effects: reverb, rumble"}
 ALIASES = {"cane": "braids", "voile": "braids", "slice": "sample", "drum": "kit", "drums": "kit",
            "drumline": "kit", "d909": "kit", "digisophie": "kit"}
 # where the firmware ends and the plugins' area starts: the one trade between the two (code above the firmware's end is
 # the area's bytes; a firmware built with a higher end takes room from the added plugins, one with a lower end gives
-# it back). 0x7A000 until 2027-01 (the firmware was full), 0x7C000 since: 8 KB more for the firmware
-APP_END_DEFAULT = 0x7C000
+# it back). 0x7A000 until 2027-01 (the firmware was full), then 0x7C000 (8 KB more for the firmware), 0x74000 since the
+# effects became plugins (their 32 KB out of the firmware and into the area: the same room left on each side)
+APP_END_DEFAULT = 0x74000
 APP_END = int(os.environ.get("LOOM_APP_END") or hex(APP_END_DEFAULT), 0)
 DATA_LO = 0x97000
 SECTOR = 0x1000

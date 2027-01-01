@@ -148,6 +148,7 @@ int synth_plugin_bound(int e, uint32_t id);
 /* a track's sound (par[NTP]) onto the plugins here: its engine as synth_plugin_bound says; one with no id takes its
  * engine's plugin's (as before ids) */
 void synth_plugin_bind(uint8_t *par);
+void synth_plugin_own(uint8_t *par);    /* its engine's plugin's id into a sound (par[NTP]), if it has one */
 int synth_plugin_mine(const uint8_t *par);   /* 0: a sound of another plugin than its engine's (it stays silent) */
 const char *synth_plugin_name(int e, int k);
 int synth_plugin_presets_set(int e, const uint8_t *ps, uint32_t len);   /* an added plugin's presets (loomplug.h: its

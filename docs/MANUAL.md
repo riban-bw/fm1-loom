@@ -936,7 +936,19 @@ Rumble listens to the kick and turns its reverb into a bass line that breathes b
 
 ### When memory runs out
 
-Delays, reverbs, choruses, lofi and rumble share one pool of memory. When there isn't enough left for an effect, it shows "no memory" in the list, and **PRESETS** skips it. Turn off an effect you don't need, choose a smaller reverb or a shorter delay, and it comes back.
+Delays, reverbs, choruses, lofi, rumble and added effects such as verb share one pool of memory. When there isn't enough left for an effect, it shows "no memory" in the list, and **PRESETS** skips it. Turn off an effect you don't need, choose a smaller reverb or a shorter delay, and it comes back.
+
+### Effects as plugins
+
+The effects are plugins, like the engines: dirt (drive, rat, fold, crush, ring, tilt, tape, sampler and lofi), motion (tremolo, gate, phaser, univibe, chorus, juno and autowah), delay, and reverb (reverb and rumble). Uninstall the ones you don't use on the plugins page to make room for others. An uninstalled effect leaves the list. A slot that uses it keeps its settings and lets the sound through, and a send with it is silent, until you install it again.
+
+You can add up to four effects of your own on the plugins page, as with engines. They are listed after the FM-1's own, in their group. One comes with LOOM-8:
+
+| Effect | What it does | Knobs |
+| --- | --- | --- |
+| verb | A simple, light reverb: four echoing lines and two diffusers, in the space group | size, damp, width |
+
+On a track, verb starts at a mix of 40 %. It rings for about two seconds at its default size.
 
 ## Players
 

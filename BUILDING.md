@@ -162,10 +162,12 @@ python3 tools/loom_plugins.py uninstall tartan
 ```
 
 Plugins: knit, rayon, jacquard, bellows, braids (cane, voile), sample (sample, slice), tulle, lace, tartan,
-acid, kit (drumline, d909, digisophie).
+acid, kit (drumline, d909, digisophie), and the effects: dirt (drive, rat, fold, crush, ring, tilt, tape, sampler,
+lofi), motion (tremolo, gate, phaser, univibe, chorus, juno, autowah), delay, reverb (reverb, rumble). An uninstalled
+effect leaves the effect lists; a slot that uses it lets the sound through (a send is silent).
 
 Grand is not one of them, and no firmware build (the card build and the simulator included) has it built in: it is
-the added plugins, `plugins/grand`, `tonewheel`, `pipes` and `vz`, packed to `app/build/grand.lplug` and so on (every folder of `plugins/` but the template is).
+the added plugins, `plugins/grand`, `tonewheel`, `pipes`, `vz` and the effect `verb`, packed to `app/build/grand.lplug` and so on (every folder of `plugins/` but the template is).
 The plugins page offers each of them with an Install button, or use `tools/loom_plugins.py install app/build/grand.lplug`.
 Its presets (`plugins/grand/presets.py`) are in the file and appear among the presets once it is installed. How to write your own: [PLUGINS.md](PLUGINS.md).
 
@@ -174,17 +176,18 @@ Its presets (`plugins/grand/presets.py`) are in the file and appear among the pr
   missing engine keeps its settings and is silent.
 - Flashing a firmware package sets the plugins to its list: one installed by hand and not listed is erased, one
   uninstalled by hand and listed comes back. It rewrites the plugins' area up to the end of the firmware's plugins
-  (78 KB with this build's): an added plugin there (in space a removed one left) must be added again.
+  (110.8 KB with this build's): an added plugin there (in space a removed one left) must be added again.
 - Uninstalling keeps a plugin's bytes (a bit in its header says it is removed), so installing it again is quick and
   needs no erase while they are there. Its space is reused when an added plugin needs it.
 - An install takes effect after the FM-1 is switched off and on. An uninstall stops the engine at once.
 - `app/build/loom.plugins` only works with the firmware from the same build.
 - The web installer and `fm1_install.py` flash the listed plugins with the firmware.
 
-The plugins live in flash from `LOOM_APP_END` (0x7C000, `APP_END_DEFAULT` in `tools/plugin_build.py`) to 0x97000, so
+The plugins live in flash from `LOOM_APP_END` (0x74000, `APP_END_DEFAULT` in `tools/plugin_build.py`) to 0x97000, so
 the user sample bank keeps all 200 KB. That boundary is the one trade between firmware and plugins: raise it (in 4 KB
 steps) and the firmware gets that much more room and the plugins' area that much less; lower it and the reverse. It was
-0x7A000 until 2027-01, when the firmware was full: 0x7C000 gave it 8 KB more. Moving it is safe for an update: the
+0x7A000 until 2027-01, when the firmware was full: 0x7C000 gave it 8 KB more. Then the effects (32 KB) moved out of
+the firmware into plugins, and the boundary went down to 0x74000 with them: the area is 140 KB. Moving it is safe for an update: the
 update writes the firmware up to its end, and the plugins above it stay where they are (each is found by its own
 header). The firmware's plugins move with the boundary and are written again with the update; an added plugin in
 the space the firmware or its plugins now take is lost (add it again); the installers keep added plugins at the top. The

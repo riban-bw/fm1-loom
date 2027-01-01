@@ -1,11 +1,12 @@
-# Writing an engine plugin
+# Writing an engine or effect plugin
 
-An engine plugin is one `.lplug` file holding a sound engine: its name, knobs, screen picture and code. It is built on
-its own, without rebuilding the firmware, and it runs on any LOOM-8 firmware with the same plugin interface
-(`LP_ABI`, now 3). `plugins/grand` (a modal piano) is a full example; `plugins/template` is the one to copy.
+An engine plugin is one `.lplug` file holding a sound engine: its name, knobs, screen picture and code. An effect
+plugin is the same for an audio effect (see Effect plugins below). Either is built on its own, without rebuilding the
+firmware, and runs on any LOOM-8 firmware with the same plugin interface (`LP_ABI`, now 5). `plugins/grand` (a modal
+piano) is a full example; `plugins/template` is the one to copy. `plugins/verb` is an effect.
 
-This is for added plugins. The engines listed in `app/plugins.list` are also installable, but they are linked with the
-firmware and only run on the build they came from (BUILDING.md, Engine plugins).
+This is for added plugins. The engines and effects listed in `app/plugins.list` are also installable, but they are
+linked with the firmware and only run on the build they came from (BUILDING.md, Engine plugins).
 
 ## Quick start
 
@@ -126,6 +127,39 @@ P("grand hall", "pad", "grand", knobs=dict(bright=58, damp=40, hardness=60, widt
 the plugin is installed they come after the factory presets, by role as theirs do, and the first is the engine's
 sound when it is chosen. Each preset is a whole sound (about 100 bytes): count them in the plugin's size.
 
+## Effect plugins
+
+An effect plugin defines one `lp_fx_desc_t` called `LP_SYMBOL` instead (`plugin_pack.py` tells them apart by that):
+
+| Field | What it is |
+| --- | --- |
+| `abi`, `kind` | `LP_ABI` and `LP_FX` |
+| `id`, `name` | As an engine's (the name up to 11 characters, shown in the effect list) |
+| `knob[3]` | The slot's three knobs: name, default and how it is shown. The fourth is the slot's mix |
+| `group` | Where it is listed: `LP_DIRT`, `LP_TONE`, `LP_MOTION`, `LP_TIME` or `LP_SPACE` |
+| `mix` | The mix it starts with on a track's slot, 0 to 127 (on a send it is always all wet) |
+| `tail` | 1 if it keeps sounding after its input stops (a reverb, a delay) |
+| `mem` | Bytes of memory it needs, up to 64 KB (`LP_FX_MEM_MAX`); it comes from the effects' pool, in 2 KB blocks |
+| `run` | Makes the sound |
+
+`int run(const lp_fx_t *f, float *l, float *r, int n)` works in place on `n` samples (at most 32) of both channels.
+`f` holds the knobs (0 to 1), the tempo and `mem`, zeroed when the effect is chosen. Return 1 while it still sounds
+with no input (its tail), 0 once it is quiet: the firmware stops running a silent track's slot once it returns 0.
+The firmware mixes the dry sound back on a track's slot; on a send the return is the effect alone.
+
+`plugin_pack.py` runs it on a chord and then silence, at the default knobs, all at 0 and all at full, on a track and on
+a send. It stops on a value that is not a number, a level over twice full scale, silence at the defaults or a tail that
+never ends. `--wav` saves it. An effect brings no presets and has no picture.
+
+Installed, it appears in every slot's effect list in its group, after the firmware's own, and is saved in projects by
+its id in the slot's four extra bytes (which the firmware's own effects use for their modes; an added effect has no
+extras). Four added effects can be installed at once, apart from the four engines. A slot whose effect is not
+installed keeps its settings and lets the sound through; on a send it is silent.
+
+The firmware's own effects are plugins too: dirt (drive, rat, fold, crush, ring, tilt, tape, sampler, lofi), motion
+(tremolo, gate, phaser, univibe, chorus, juno, autowah), delay, and reverb (reverb, rumble). Uninstall one and its
+effects leave the lists, and slots that use them play dry.
+
 ## Rules
 
 - **No RAM of your own.** No writable `static` or global variables: use `state` and `scratch`. `const` tables are fine.
@@ -138,8 +172,8 @@ sound when it is chosen. Each preset is a whole sound (about 100 bytes): count t
 
 ## Space
 
-All plugins live in one area of 108 KB between the firmware and the sample bank; the sample bank keeps its 200 KB.
-The firmware's own plugins are packed at its start (78 KB with all of them). Added plugins go anywhere else, on 64-byte
+All plugins live in one area of 140 KB between the firmware and the sample bank; the sample bank keeps its 200 KB.
+The firmware's own plugins are packed at its start (110.8 KB with all of them, the effects' 32 KB included). Added plugins go anywhere else, on 64-byte
 boundaries, sharing flash sectors with each other and with the firmware's: so a plugin takes its own size, not whole
 4 KB sectors. With everything installed there are about 29 KB for added plugins (grand is 8.4 KB with its presets;
 tonewheel, pipes and vz 3 to 4 KB each: all four take about 20 KB).

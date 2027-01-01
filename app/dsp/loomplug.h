@@ -1,17 +1,19 @@
 /* SPDX-License-Identifier: MPL-2.0 */
-/* LOOM-8's interface for added engine plugins (.lplug files): everything a plugin and the firmware share.
+/* LOOM-8's interface for added plugins (.lplug files), engines and effects: everything a plugin and the firmware share.
  * A plugin is built on its own (tools/plugin_pack.py) and runs on any firmware with the same LP_ABI. It
  * calls nothing in the firmware (the maths is inline: fastmath.h) and has no RAM of its own: no writable
- * global or static variables. What it keeps between calls goes in the voice's state and scratch.
+ * global or static variables. What it keeps between calls goes in the voice's state and scratch (an engine) or its
+ * memory (an effect).
  * Change anything below that a built plugin depends on and LP_ABI must go up. docs: PLUGINS.md */
 #ifndef LOOMPLUG_H
 #define LOOMPLUG_H
 #include <stdint.h>
 #include "fastmath.h"
 
-#define LP_ABI 4u                     /* 2 since 2027-01: placed by the byte (at), its state word, its state's size;
+#define LP_ABI 5u                     /* 2 since 2027-01: placed by the byte (at), its state word, its state's size;
                                        * 3: a third page and the SEL list's options; 4: its id (the header's, the
-                                       * description's), its engine number only where it would like to be */
+                                       * description's), its engine number only where it would like to be; 5: effects
+                                       * (lp_fx_desc_t) */
 /* in the flash a plugin starts at any LP_ALIGN boundary of the plugins' area with this header (lp_hdr_t), then its
  * code and constants; plugins share sectors. It runs in place, so it is linked for that very place: a .lplug holds
  * one image and the places in it that hold an address of its own (relocs.bin: each a 4-byte word, low byte first, at
@@ -135,7 +137,46 @@ LP_INLINE uint32_t lp_rand(uint32_t *s)
     return x;
 }
 
-/* a plugin's source defines its lp_desc_t as LP_SYMBOL (a host test that builds one in renames it) */
+/* ---- an effect plugin: an lp_fx_desc_t where an engine's lp_desc_t would be (its second word LP_FX) ----
+ * It runs in any effect slot: a track's two (after its sound, before its fader), a send's (FX 1, FX 2: its return)
+ * and the master's. It takes the slot's sound in l and r (a send's is mono: the same in both) and leaves its effect
+ * there, wet alone: the firmware mixes
+ * it with the dry by the slot's mix (a send's return is wet). A slot keeps the plugin's id in its four extras, so an
+ * effect plugin has its three knobs and no extras */
+#define LP_FX 0x5846u                 /* lp_desc_t.engine's word in an effect's description ("FX") */
+#define LP_EFFECTS 4                  /* the added effects installed at once */
+#define LP_FX_SUB 32                  /* its run() is asked for at most this many frames */
+#define LP_FX_MEM_MAX 65536u          /* the most memory it may ask for, bytes */
+enum { LP_DIRT = 1, LP_COLOR, LP_MOVEMENT, LP_SPACE };   /* the effects list's groups, where it is shown */
+typedef struct {
+    float knob[3];                    /* its knobs, 0..1 (after the track's LFO) */
+    float bpm;                        /* the tempo */
+    void *mem;                        /* lp_fx_desc_t.mem bytes (float aligned), zeroed when a slot takes it up: all it
+                                       * keeps (lines, filters, phases) */
+} lp_fx_t;
+typedef struct lp_fx_desc {
+    uint32_t abi;                     /* LP_ABI */
+    uint32_t kind;                    /* LP_FX */
+    uint32_t id;                      /* as an engine's (lp_desc_t.id) */
+    char name[LP_NAME_LEN];
+    lp_knob_t knob[3];                /* its knobs: name, default, how it shows (LP_PLAIN, LP_PERCENT, LP_BIPOLAR) */
+    uint8_t group;                    /* LP_DIRT .. LP_SPACE */
+    uint8_t mix;                      /* its mix's default on a track's or the master's slot, 0..127 */
+    uint8_t tail;                     /* 1: it rings on after its input stops (a delay, a reverb): a track's slot runs
+                                       * while run() returns 1 */
+    uint32_t mem;                     /* its memory, bytes (up to LP_FX_MEM_MAX), from the effects' pool: with too
+                                       * little free the slot is silent */
+    /* n <= LP_FX_SUB frames of l and r (about -1..1), in place: its wet sound. Return 1 while it still sounds without
+     * input (its tail), else 0. Runs in the audio path: keep it quick, no buffer over 128 bytes on the stack */
+    int (*run)(const lp_fx_t *f, float *l, float *r, int n);
+} lp_fx_desc_t;
+#if UINTPTR_MAX == 0xFFFFFFFFu
+_Static_assert(offsetof(lp_fx_desc_t, kind) == offsetof(lp_desc_t, engine), "an effect's kind where an engine's is");
+_Static_assert(offsetof(lp_fx_desc_t, mem) == 52 && offsetof(lp_fx_desc_t, run) == 56,
+               "lp_fx_desc_t where tools/plugin_pack.py reads it");
+#endif
+
+/* a plugin's source defines its lp_desc_t (or lp_fx_desc_t) as LP_SYMBOL (a host test that builds one in renames it) */
 #ifndef LP_SYMBOL
 #define LP_SYMBOL lp_plugin
 #endif

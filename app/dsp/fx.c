@@ -230,6 +230,11 @@ int fx_lags(const fxslot_t *f)
 static void fx_other(fxslot_t *f, float *l, float *r, int m)
 {
     efx_slot_t *sl = &f->s;
+    if (!efx_here(f->type) || (efx_lp(f->type) && !efx_lp_mine(f->type, f->x))) {
+        for (int i = 0; i < m; i++)              /* (its plugin not there, or another's in its place: silent) */
+            l[i] = r[i] = 0.0f;
+        return;
+    }
     sl->ef = f->type;
     for (int i = 0; i < 3; i++)
         sl->k[i] = (float)f->k[i];
@@ -330,7 +335,7 @@ void fx_process_lag(fxslot_t *f, const float *in, float *out_l, float *out_r, ui
 
 int fx_awake(const fxslot_t *f)
 {
-    if (f->type == EF_OFF || !fx_has(f, f->type, f->mode))
+    if (f->type == EF_OFF || !efx_here(f->type) || !fx_has(f, f->type, f->mode))
         return 0;
     return send_own(f->type, f->mode) ? efx_send_awake(&f->e, f->type) : 1;
 }
@@ -520,7 +525,8 @@ static void slot_set(master_t *m)
     sl->mix = m->pot[MS_CMIX];
     for (int i = 1; i < 4; i++)
         sl->xt[i] = m->pot[MS_CX1 + i];
-    m->sw = (uint8_t)(m->pot[MS_CMIX] && m->pot[MS_CTYPE] < NEF ? m->pot[MS_CTYPE] : EF_OFF);
+    m->sw = (uint8_t)(m->pot[MS_CMIX] && efx_here(m->pot[MS_CTYPE]) ? m->pot[MS_CTYPE] : EF_OFF);   /* (its plugin not
+                                                  * there: off) */
     if (!sl->live) {                             /* (before the sound: at once) */
         sl->ef = m->sw;
         sl->xt[0] = m->pot[MS_CX1];

@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- SPDX-License-Identifier: MPL-2.0
-     LOOM-8's plugins page: install and remove the engine plugins on the FM-1 (Chrome or Edge, Web MIDI).
+     LOOM-8's plugins page: install and remove the engine and effect plugins on the FM-1 (Chrome or Edge, Web MIDI).
      tools/plugins_page.py inlines fm1ports.js, loom_samples.js and plugins.js at LIB, the build's plugin
      pack at PACK and its added plugins (.lplug: plugins/, grand) at PLUGS, so the page works on its own, from a web
      server or opened as a file -->
@@ -46,7 +46,7 @@
 <body>
 <main>
   <h1>Plugins</h1>
-  <p>Choose the sound engines on your FM-1. Connect it by USB, with LOOM-8 running, and use Chrome or Edge. MIDI is
+  <p>Choose the sound engines and effects on your FM-1. Connect it by USB, with LOOM-8 running, and use Chrome or Edge. MIDI is
     always built in.</p>
   <div class="bar">
     <button id="connect">Connect</button>
@@ -57,8 +57,8 @@
   <progress id="progress" max="1" value="0" hidden aria-label="Progress"></progress>
   <ul id="list"></ul>
   <h2>Added plugins</h2>
-  <p>Engines built on their own, a file each, such as grand, the grand piano. They are not part of the firmware: install
-    the ones you want. They work with any firmware that has the same plugin interface. A plugin is a program that runs
+  <p>Engines and effects built on their own, a file each, such as grand, the grand piano, and verb, a reverb. They are
+    not part of the firmware: install the ones you want (up to four engines and four effects). They work with any firmware that has the same plugin interface. A plugin is a program that runs
     on your FM-1: add only ones you trust.</p>
   <ul id="offered"></ul>
   <ul id="added"></ul>
@@ -66,13 +66,14 @@
     <label>Add a plugin file (.lplug): <input type="file" id="plugfile" accept=".lplug" disabled></label>
     <span class="small" id="free"></span>
   </div>
-  <p class="small">A newly installed engine appears after you switch the FM-1 off and on. A removed one stops at once. A
-    track that uses a missing engine keeps its settings and is silent. The FM-1's sound may stutter while it writes.</p>
-  <p class="small">The engines share the flash and the RAM for their voices. Removing one keeps its bytes until another
+  <p class="small">A newly installed engine or effect appears after you switch the FM-1 off and on. A removed one stops
+    at once. A track that uses a missing engine keeps its settings and is silent; an effect slot whose effect is missing
+    keeps its settings and lets the sound through (a send is silent). The FM-1's sound may stutter while it writes.</p>
+  <p class="small">The engines and effects share the flash, the engines the RAM for their voices. Removing one keeps its bytes until another
     plugin needs the space, so putting it back is quick. Added plugins go where there is room, first above what a
     firmware update rewrites: one that had to go lower (in space a removed engine left) is erased by the next firmware
     update, and you install it again here. The more engines you remove, the more voices the others may play at once.</p>
-  <p class="small">The engines in the first list only work with the firmware they were built with. <span id="packnote"></span>
+  <p class="small">The engines and effects in the first list only work with the firmware they were built with. <span id="packnote"></span>
     <label>Use another plugin pack (loom.plugins): <input type="file" id="packfile" accept=".plugins,.zip"></label></p>
 </main>
 <script type="module">
@@ -128,7 +129,7 @@ function renderAdded() {
     b.onclick = () => work(() => addOne(p));
     const file = Object.assign(document.createElement("a"), { textContent: `${p.name}.lplug`, download: `${p.name}.lplug`,
       href: URL.createObjectURL(new Blob([p.bytes])) });
-    const facts = span("facts", `${(p.size / 1024).toFixed(1)} KB · ` +
+    const facts = span("facts", (p.kind === "effect" ? "effect · " : "") + `${(p.size / 1024).toFixed(1)} KB · ` +
                        (p.presets ? `${p.presets} preset${p.presets > 1 ? "s" : ""} · ` : ""));
     facts.append(file);
     li.append(span("name", p.name), facts, span("state", extra ? "Not installed" : ""), b);
@@ -145,7 +146,7 @@ function renderAdded() {
       await removeAdded(link, p);
       say(`Removed ${p.name}.`);
     });
-    li.append(span("name", p.name), span("facts", `${(p.size / 1024).toFixed(1)} KB`),
+    li.append(span("name", p.name), span("facts", (p.kind === "effect" ? "effect · " : "") + `${(p.size / 1024).toFixed(1)} KB`),
               span("state", p.running ? "Installed" : "Installed: restart the FM-1"), b);
     $("added").append(li);
   }
