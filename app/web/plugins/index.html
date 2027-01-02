@@ -53,6 +53,12 @@
   #conn::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--rule); }
   #conn.on::before { background: #2e9d5b; }
   #restart[hidden] { display: none; }
+  /* the plugins' flash: used of all, as a bar and in words */
+  #space { display: inline-flex; align-items: center; gap: 8px; }
+  #space[hidden] { display: none; }
+  .dock .bar > span:empty { display: none; }
+  #usebar { width: 90px; height: 8px; border-radius: 4px; background: var(--rule); overflow: hidden; }
+  #usebar i { display: block; height: 100%; background: var(--accent); }
 </style>
 </head>
 <body>
@@ -64,6 +70,9 @@
     <div class="bar">
       <span id="conn" role="status" aria-live="polite">Not connected</span>
       <button id="connect">Connect</button>
+      <span id="space" hidden><span id="usebar" role="meter" aria-label="Plugin space used" aria-valuemin="0"><i></i></span>
+        <span class="small" id="free"></span></span>
+      <span class="small" id="nospace"></span>
       <button id="restart" hidden>Restart the FM-1</button>
       <span id="status" role="status"></span>
     </div>
@@ -77,7 +86,6 @@
   <div class="bar">
     <button class="quiet" id="all" disabled>Install all built-in</button>
     <label>Add a plugin file (.lplug): <input type="file" id="plugfile" accept=".lplug" disabled></label>
-    <span class="small" id="free"></span>
   </div>
   <p class="small">A newly installed engine or effect plays once the FM-1 restarts: press Restart the FM-1 above (when
     it is stopped and its project saved), or switch it off and on. A removed one stops at once. A track that uses a
@@ -87,7 +95,7 @@
     use and make room: they only work with the firmware they were built with, and a firmware update puts them back,
     except those you removed. <b>Added</b> plugins are built on their own, a file each, and work with any firmware that
     has the same plugin interface. A plugin is a program that runs on your FM-1: add only ones you trust.</p>
-  <p class="small">What limits how many you can install is what they use: the flash (the room left is shown under the lists), and for engines the
+  <p class="small">What limits how many you can install is what they use: the flash (the space left is shown at the top), and for engines the
     RAM for their voices, shared among those installed (the more engines, the fewer voices each may play at once).
     Removing one keeps its bytes until another plugin needs the space, so putting it back is quick. Added plugins go
     where there is room, first above what a firmware update rewrites: one that had to go lower (in space a removed
@@ -178,8 +186,17 @@ function render() {
   $("all").disabled = busy || !link || !ok || pack.plugs.every(stored);
   $("packfile").disabled = busy;
   $("plugfile").disabled = busy || !link || !extra;
-  $("free").textContent = extra ? `${extra.free} KB free for added plugins.`
-    : link && info ? "This firmware takes no added plugins." : "";
+  if (extra) {   // (the area: its units; what is free: erased, or in sectors no installed plugin has bytes in)
+    const all = Math.floor(extra.area.units * extra.area.align / 1024), used = Math.max(0, all - extra.free);
+    const bar = $("usebar");
+    bar.firstChild.style.width = `${all ? Math.min(100, 100 * used / all) : 0}%`;
+    bar.setAttribute("aria-valuemax", all);
+    bar.setAttribute("aria-valuenow", used);
+    bar.setAttribute("aria-valuetext", `${used} KB of ${all} KB used`);
+    $("free").textContent = `${used} of ${all} KB used · ${extra.free} KB free`;
+  }
+  $("space").hidden = !extra;
+  $("nospace").textContent = !extra && link && info ? "This firmware takes no added plugins." : "";
   $("packnote").textContent = pack ? `The built-in plugins here are for build ${hex(pack.build)}.` : "This page holds no plugin pack.";
   if (link && info && pack && !ok) {
     fail(`The FM-1's firmware (build ${hex(info.build)}) is not the one this page's built-in plugins were built with ` +
