@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""the plugins page (app/web/plugins/) as one file, its code inlined, a plugin pack and the added plugins (.lplug,
-PLUGINS.md) inside it: each of those an Install button on the page
-
-  tools/plugins_page.py OUT.html [PACK [PLUG.lplug ...]]   ./build.sh writes app/build/plugins.html with its own"""
+"""the site's plugins page (app/web/plugins/; tools/make_pages.py writes it to plugins/) as one file, its code
+inlined, the release's plugin pack and the added plugins (.lplug, PLUGINS.md) inside it: each of those an Install button
+on the page"""
 import base64
 import sys
 from pathlib import Path
@@ -26,8 +25,3 @@ def page(pack=None, plugs=()):
             raise SystemExit(f"app/web/plugins/index.html must contain {mark} once")
     return html.replace("/*PACK*/null", data).replace("/*PLUGS*/[]", added).replace("/*LIB*/", lib)
 
-
-if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        sys.exit(__doc__)
-    Path(sys.argv[1]).write_text(page(*sys.argv[2:3], plugs=sys.argv[3:]), encoding="utf-8")

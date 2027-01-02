@@ -25,6 +25,9 @@ static float input(uint32_t i, int side)         /* a chord's bursts (the right 
     return 0.15f * v * expf(-burst * 12.0f);
 }
 
+/* a knob's highest value (loomplug.h: names 0..n-1, the rest 0..127; an effect has no switch or semitones) */
+static float top(const lp_knob_t *k) { return k->kind == LP_NAMES ? (float)(lp_names_count(k->name) - 1) : 127.0f; }
+
 int main(int argc, char **argv)
 {
     const lp_fx_desc_t *d = &LP_SYMBOL;
@@ -35,6 +38,14 @@ int main(int argc, char **argv)
         printf("its .kind is not LP_FX\n");
         return 1;
     }
+    for (int k = 0; k < 3; k++)
+        if (d->knob[k].name && (d->knob[k].kind > LP_NAMES || d->knob[k].kind == LP_SWITCH ||
+                                (float)d->knob[k].def > top(&d->knob[k]) ||
+                                (d->knob[k].kind == LP_NAMES && lp_names_count(d->knob[k].name) < 1))) {
+            printf("knob %d (%s): its kind or default is wrong (an effect's: plain, percent, bipolar or names, its "
+                   "default in range)\n", k + 1, d->knob[k].name);
+            return 1;
+        }
     if (d->mem > LP_FX_MEM_MAX) {
         printf(".mem %u: at most %u bytes\n", (unsigned)d->mem, (unsigned)LP_FX_MEM_MAX);
         return 1;
@@ -47,7 +58,7 @@ int main(int argc, char **argv)
             uint32_t i = 0, quiet = 0;
             int rings = 0;
             for (int k = 0; k < 3; k++)
-                f.knob[k] = set == 0 ? (float)d->knob[k].def / 127.0f : set == 1 ? 0.0f : 1.0f;
+                f.knob[k] = (set == 0 ? (float)d->knob[k].def : set == 1 ? 0.0f : top(&d->knob[k])) / 127.0f;
             for (; i < (uint32_t)(LP_SR * (SECS + TAIL_SECS)); i += LP_FX_SUB) {
                 float l[LP_FX_SUB], r[LP_FX_SUB];
                 for (int j = 0; j < LP_FX_SUB; j++) {

@@ -28,8 +28,8 @@ from loom_samples import Link, pack7  # noqa: E402
 XINFO, XERASE, XWRITE, XMAP, XREMOVE = 52, 53, 54, 56, 57   # (48..51: the build's plugins' own, until 2027-01)
 SECTOR = 0x1000
 NEED_ERASE = 7
-ENGINES = 4                                # (app/dsp/loomplug.h LP_ENGINES: the added engines at most)
-EFFECTS = 4                                # (LP_EFFECTS: the added effects at most)
+ENGINES = 16                               # (app/dsp/loomplug.h LP_ENGINES: the added engines at most)
+EFFECTS = 16                               # (LP_EFFECTS: the added effects at most)
 ADDED = (2, 3)                             # (PL_XINFO's kinds: an added engine, an added effect)
 ALIASES = {"cane": "braids", "voile": "braids", "slice": "sample", "drum": "kit", "drums": "kit"}
 RC = {1: "size or offset", 2: "erase failed", 3: "write failed", 4: "another plugin is there",
@@ -76,27 +76,30 @@ def area(link):
     number, an effect's place (app/dsp/efx.h EF_PLUG0..); 0 none yet), at (area offset),
     size, live, running, whole; added: pid (its plugin id), name}], erased: [a unit's bytes all erased]}; None: a
     firmware without that"""
-    try:
-        r = link.req(XINFO, [], 5.0)
-    except TimeoutError:
-        return None
-    if len(r) < 12:
-        return None
-    align = r[1] * 16
-    a, plugs = 12, []
-    for _ in range(r[11]):
-        if len(r) < a + 8:
+    plugs, r = [], None
+    while r is None or len(plugs) < r[11]:     # (in parts: as many entries as a reply holds, then from the next)
+        try:
+            r = link.req(XINFO, [len(plugs)], 5.0)
+        except TimeoutError:
             return None
-        p = {"kind": r[a], "id": r[a + 1], "at": num(r[a + 2:a + 4]) * align, "size": num(r[a + 4:a + 7]),
-             "live": bool(r[a + 7] & 1), "running": bool(r[a + 7] & 2), "whole": bool(r[a + 7] & 4), "name": None}
-        a += 8
-        if p["kind"] in ADDED:
-            if len(r) < a + 15:
+        if len(r) < 12:
+            return None
+        align, a, got = r[1] * 16, 12, len(plugs)
+        while a < len(r) and len(plugs) < r[11]:
+            if len(r) < a + 8:
                 return None
-            p["pid"] = num(r[a:a + 4])
-            p["name"] = bytes(r[a + 4:a + 15]).split(b"\0")[0].decode("ascii", "replace")
-            a += 15
-        plugs.append(p)
+            p = {"kind": r[a], "id": r[a + 1], "at": num(r[a + 2:a + 4]) * align, "size": num(r[a + 4:a + 7]),
+                 "live": bool(r[a + 7] & 1), "running": bool(r[a + 7] & 2), "whole": bool(r[a + 7] & 4), "name": None}
+            a += 8
+            if p["kind"] in ADDED:
+                if len(r) < a + 15:
+                    return None
+                p["pid"] = num(r[a:a + 4])
+                p["name"] = bytes(r[a + 4:a + 15]).split(b"\0")[0].decode("ascii", "replace")
+                a += 15
+            plugs.append(p)
+        if len(plugs) == got and len(plugs) < r[11]:
+            return None                        # (a reply with none: not this firmware's)
     m = link.req(XMAP, [], 5.0)
     units = num(m[:2])
     erased = [bool(b >> j & 1) for b in m[2:] for j in range(7)][:units]

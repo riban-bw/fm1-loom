@@ -20,7 +20,6 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "base" / "tools"))
 import build  # noqa: E402
 import plugin_pack  # noqa: E402
-import plugins_page  # noqa: E402
 
 # the order is dsp/plug.h's PL_* (saved in each header)
 NAMES = ("knit", "rayon", "jacquard", "bellows", "braids", "sample", "tulle", "lace", "tartan", "acid", "kit",
@@ -96,8 +95,8 @@ def layout(objs):
         off += slots[n][1]
     used = off - APP_END
     print(f"plugins  {used / 1024:.1f} KB of {(DATA_LO - APP_END) // 1024} KB, packed (the rest is for added plugins)")
-    if off > DATA_LO:
-        raise SystemExit(f"plugins: {off - DATA_LO} B too many: a lower LOOM_APP_END (now {APP_END:#x})")
+    if off > DATA_LO - SECTOR:                   # (the area's last sector: never the package's, app/plugins.c LP_REC)
+        raise SystemExit(f"plugins: {off - (DATA_LO - SECTOR)} B too many: a lower LOOM_APP_END (now {APP_END:#x})")
     return slots
 
 
@@ -228,13 +227,9 @@ def main():
         if bad:
             raise SystemExit(f"plugins: an update record's mark at {APP_END + bad[0] + 0xF06:#x}: change a plugin a little")
         print(f"plugins  {pack}  build {ident:08X}")
-        added = []
         for d in sorted(p for p in (ROOT / "plugins").iterdir() if p.is_dir() and p.name != "template"):
-            added.append(build.OUT / f"{d.name}.lplug")   # (the added plugins: none is in the firmware, PLUGINS.md)
-            plugin_pack.pack(d, added[-1], check=False)
-        web = build.OUT / "plugins.html"
-        web.write_text(plugins_page.page(pack, added), encoding="utf-8")
-        print(f"plugins  {web}  (open it in Chrome or Edge)")
+            # the added plugins beside the pack (none is in the firmware, PLUGINS.md): the site's plugins page offers them
+            plugin_pack.pack(d, build.OUT / f"{d.name}.lplug", check=False)
         pre = build.OUT / "plugins-preinstall.bin"
         pre.write_bytes(region)
         build.CONF["extras"] = [*build.CONF.get("extras", []), f"{pre}@{APP_END:#x}"]

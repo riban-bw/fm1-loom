@@ -39,11 +39,22 @@ typedef int16_t names_t;                              /* one short instruction. 
 #define NAME_OF(s) ((name_t)((uintptr_t)(s) - TXT_BASE))
 #define NAMES_RAM0 0xFF00u
 #define NM_CC0 0xFF00u                                /* (past every text's place) */
-#define NM_EXT0 0xFF80u                               /* an added plugin's strings (synth.c LP_NAME) */
-#define NM_EXT_N 20u                                  /* each engine's: synth_plugin_name's k 0..19 */
-#define NM_FX0 (NM_EXT0 + 4u * NM_EXT_N)             /* the added effects' (dsp/efx.c efx_lp_text): 4 a place, after the
-                                                       * four added engines' (loomplug.h LP_ENGINES) */
+/* The added plugins' texts have codes lent in blocks (synth.c synth_lend) to the plugins being shown, not one block
+ * a place: there are more places (loomplug.h LP_ENGINES, LP_EFFECTS) than 16 bits have codes for */
+#define NM_EXT0 0xFF80u                               /* an added engine's knobs' names (synth.c LP_NAME) */
+#define NM_EXT_B 6u                                   /* the engines' blocks */
+#define NM_EXT_N 16u                                  /* a block's: 4 pages of 4 knobs (synth_plugin_name's k 2..17) */
+#define NM_FX0 (NM_EXT0 + NM_EXT_B * NM_EXT_N)        /* an added effect's (dsp/efx.c efx_lp_text): 4 a block */
+#define NM_FX_B 7u                                    /* the effects' blocks */
+_Static_assert(NM_FX0 + 4u * NM_FX_B <= 0xFFFFu, "the added plugins' texts in a name's 16 bits");
 const char *synth_plugin_name(int engine, int k);
+int synth_lend(int fx, int who);                      /* the block lent to engine who (fx 0) or effect place who (1) */
+int synth_lent(int fx, int b);                        /* the engine or effect place block b is lent to; -1 none */
+#define NAMES_LP0 (NAMES_RAM0 + 0x10u)                  /* an added plugin's names knob's names (synth.c LP_LIST), in
+                                                       * the same blocks: the engines' 16 a block (4 pages of 4), then
+                                                       * the effects' 3 a block */
+_Static_assert(NAMES_LP0 + NM_EXT_B * 16u + NM_FX_B * 3u <= 0xFFFFu, "the names knobs' lists in 16 bits");
+const char *synth_plugin_list(int code, uint32_t i);
 #define NM_CC(cc) ((name_t)(NM_CC0 + (cc)))
 #define NAMES_RAM(k, t) ((names_t)(NAMES_RAM0 + (k)))
 #define NAMES(t, n, ...) _Static_assert(t##_COUNT == (n), #t ": a name for each")

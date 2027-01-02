@@ -25,7 +25,7 @@ python3 tools/loom_plugins.py install app/build/mysynth.lplug
 defaults, all at 0 and all at full. It stops on silence, a value that is not a number or a level far over full scale.
 `--wav` saves the default notes so you can listen. Then it builds `app/build/mysynth.lplug`.
 
-To install, use the command above, or the plugins page (`app/build/plugins.html`, or `plugins/` on the site) under
+To install, use the command above, or the site's plugins page (`plugins/`) under
 Added plugins: a plugin folder in `plugins/` gets an Install button there of its own; any other `.lplug` can be chosen as a file. Then switch the FM-1 off and on. To remove it: `loom_plugins.py uninstall mysynth`, or Remove on the
 page. It stops at once.
 
@@ -37,10 +37,10 @@ and defines one `lp_desc_t` called `LP_SYMBOL`.
 | Field | What it is |
 | --- | --- |
 | `abi` | `LP_ABI` |
-| `engine` | The engine number it would like, 15 to 18, or 0 for any. Only a preference: see Plugin ids |
+| `engine` | The engine number it would like, 15 to 30, or 0 for any. Only a preference: see Plugin ids |
 | `id` | Optional. 0 (the default) makes the id from the name. Projects and presets find the plugin by it |
 | `name` | Up to 11 characters, shown as the engine's name |
-| `knob[4]` | The engine page's knobs: name, default (0 to 127) and how it is shown (`LP_PLAIN`, `LP_PERCENT`, `LP_BIPOLAR`). No name, no knob |
+| `knob[4]` | The engine page's knobs: name, default and how it is shown (see Knobs below). No name, no knob |
 | `page`, `xknob[4]` | A second page: its name and knobs. Leave out for none |
 | `page3`, `yknob[4]` | A third page, after the second: its name and knobs. Leave out for none (and give a second page first) |
 | `opt[4]` | Options in the SEL list of the sound's pages, under "more knobs": a switch (`LP_SWITCH`, 0 off or 1 on, its default too) or an amount like a knob |
@@ -50,6 +50,37 @@ and defines one `lp_desc_t` called `LP_SYMBOL`.
 | `state` | Bytes of state a voice needs, up to 3072 (`LP_STATE_MAX`). 0 means 272 |
 | `run` | Makes the sound |
 | `picture` | Optional: draws the engine's screen |
+
+### Knobs
+
+Each knob is `{name, default, kind}`. The kind says what the knob holds and how the FM-1 shows it:
+
+| Kind | Holds | Shown as |
+| --- | --- | --- |
+| `LP_PLAIN` | 0 to 127 | the number |
+| `LP_PERCENT` | 0 to 127 | 0 to 100 % |
+| `LP_BIPOLAR` | 0 to 127, 64 the middle | -64 to +63 |
+| `LP_SWITCH` | 0 or 1 (for an option) | off, on |
+| `LP_NAMES` | a name's index, 0 to n - 1 (up to 32 names) | the name: one click of the knob a name |
+| `LP_SEMITONES` | 40 to 88, 64 the middle | -24 st to +24 st |
+
+A names knob's names follow its own name in the same string, each ended by `\0`; the compiler ends the last:
+
+```c
+.knob = {{"wave\0triangle\0saw\0square\0", 1, LP_NAMES}, ...}          /* three names; default saw */
+.knob = {{"16'" "\0" "0\0" "1\0" "2\0", 0, LP_NAMES}, ...}               /* digits: a string each */
+```
+
+Keep each name short enough to show under a knob (about 8 letters). A name that starts with a digit must start a
+string of its own (`"\0" "1/8\0"`, not `"\01/8\0"`): C reads `\0` and the digits after it as one octal
+character. `tools/plugin_pack.py` checks that every kind is one of these, that a names knob has names and that each
+default is in its knob's range.
+
+In `run`, `knob[k]` is the value divided by 127 for every kind, and `xknob`, `yknob` and `opt` are the value itself.
+`lp_index(v->knob[k])` gives a names knob's index back and `lp_semitones(v->knob[k])` a semitones knob's interval; on
+the other pages, round the value. The track's LFO can still move an engine page knob between its names or past a
+semitones knob's ends, so keep the index in range. In `picture`, `p->knob[k]` is the
+value itself on every page.
 
 ### run
 
@@ -103,8 +134,8 @@ it finds it by that id. So keep the name too, or to rename a plugin, set `.id` t
 (`python3 tools/plugin_pack.py --id oldname` prints it). A plugin with the same id is the same plugin: installing it
 replaces the one that is there.
 
-The FM-1 still has four engine numbers for added plugins, 15 to 18 (its tables of knob names, voice slots and eight
-preset places are kept by number), so four can be installed at once. It gives them out each time it starts: each
+The FM-1 has sixteen engine numbers for added plugins, 15 to 30, so up to sixteen added engines can be installed at
+once; in practice the flash runs out first (see Space). It gives them out each time it starts: each
 plugin gets the number it asks for in `.engine` if no other has it, else the first free one. When two ask for the
 same number, the lower id gets it. So which number a plugin has does not matter, and it can change when you install
 or remove others.
@@ -113,7 +144,7 @@ A track keeps its plugin's id in its sound, with the knobs: in four bytes only k
 shape, and analog), which a plugin never has. It goes into projects, user presets and copies with the sound. When a
 project or preset is opened, each track goes to whatever number its plugin has now. If the plugin is not installed,
 the track goes to a free number and stays silent with its settings kept, so it plays again once you install the
-plugin. If all four numbers are taken by other plugins, it stays silent on its old number and its knobs show `-`.
+plugin. If all sixteen numbers are taken by other plugins, it stays silent on its old number and its knobs show `-`.
 A track on an added engine's number with no id (one saved before plugins had ids) plays nothing.
 
 ## Presets
@@ -139,7 +170,7 @@ An effect plugin defines one `lp_fx_desc_t` called `LP_SYMBOL` instead (`plugin_
 | --- | --- |
 | `abi`, `kind` | `LP_ABI` and `LP_FX` |
 | `id`, `name` | As an engine's (the name up to 11 characters, shown in the effect list) |
-| `knob[3]` | The slot's three knobs: name, default and how it is shown. The fourth is the slot's mix |
+| `knob[3]` | The slot's three knobs: name, default and how it is shown (`LP_PLAIN`, `LP_PERCENT`, `LP_BIPOLAR` or `LP_NAMES`, as an engine's). The fourth is the slot's mix. `f->knob[k]` is the value divided by 127: `lp_index()` gives a names knob's index |
 | `group` | Where it is listed: `LP_DIRT` (distortion), `LP_COLOR` (tone: filters, EQ, dynamics), `LP_MOVEMENT` (modulation) or `LP_SPACE` (delays, reverbs) |
 | `mix` | The mix it starts with on a track's slot, 0 to 127 (on a send it is always all wet) |
 | `tail` | 1 if it keeps sounding after its input stops (a reverb, a delay) |
@@ -158,7 +189,7 @@ never ends. `--wav` saves it. An effect brings no presets and has no picture.
 
 Installed, it appears in every slot's effect list in its group, after the firmware's own, and is saved in projects by
 its id in the slot's four extra bytes (which the firmware's own effects use for their modes; an added effect has no
-extras). Four added effects can be installed at once, apart from the four engines. A slot whose effect is not
+extras). Up to sixteen added effects can be installed at once, apart from the engines. A slot whose effect is not
 installed keeps its settings and lets the sound through; on a send it is silent.
 
 The firmware's own effects are plugins too: dirt (drive, rat, fold, crush, ring, tilt, tape, sampler, lofi), motion
@@ -181,11 +212,27 @@ All plugins live in one area of 140 KB between the firmware and the sample bank;
 The firmware's own plugins are packed at its start (110.8 KB with all of them, the effects' 32 KB included). Added plugins go anywhere else, on 64-byte
 boundaries, sharing flash sectors with each other and with the firmware's: so a plugin takes its own size, not whole
 4 KB sectors. With everything installed there are about 29 KB for added plugins (grand is 8.4 KB with its presets;
-tonewheel, pipes, vz, trio, duo, tines, reeds and clav 3 to 4 KB each; the effects 0.7 to 1.6 KB). At most four added
-engines and four added effects are installed at once.
+tonewheel, pipes, vz, trio, duo, tines, reeds and clav 3 to 4 KB each; the effects 0.7 to 1.6 KB).
+
+What limits how many plugins you can install is what they use, not a count:
+
+- **Flash.** A plugin needs room in the area, in one piece. Uninstall firmware plugins you don't use to make more.
+- **Voice RAM.** An engine whose voices keep state plays from the voice slots, one RAM arena shared out each time the
+  FM-1 starts by what is installed. The first four such added engines get a pool of their own when it fits; the
+  others share lace's or cane's. The more engines share a pool, the fewer voices each can have sounding at once.
+- **Effect RAM.** An effect takes its `.mem` from the effects' pool when a slot uses it; a slot that finds no room
+  shows "no memory".
+- **CPU.** An engine or effect costs time only while it plays, so installing one costs none.
+
+The firmware keeps places for sixteen added engines and sixteen added effects. Each place costs 4 bytes of RAM for the
+plugin's description and 4 bytes to find it in the flash; its id and presets are read from its header in the flash.
+The texts of the plugins on screen (knob names, a names knob's values) have codes lent to them as they are shown, six
+engines' and seven effects' at once; more than that on one screen would show another's names.
 
 Uninstalling clears a bit in the plugin's header instead of erasing it. The engine stops at once, and a firmware
-plugin comes back with no erase while its bytes are still there. Its space is reused when another plugin needs it:
+plugin comes back with no erase while its bytes are still there. A firmware update puts back the firmware's plugins
+its package lists, except those you uninstalled: the FM-1 keeps a record of them in the area's last 64 bytes, which an
+update never writes, and uninstalls them again when it starts. Installing one clears its mark. Its space is reused when another plugin needs it:
 the installers erase a sector only when no installed plugin has bytes in it, and write only where the flash is erased.
 Uninstall kit (33 KB) and the space is there for added plugins.
 

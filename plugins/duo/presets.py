@@ -6,7 +6,7 @@ from lib import P
 
 
 def semis(s):
-    return round(64 + s * 63 / 24)
+    return 64 + s
 
 
 # The first: its sound when the engine is chosen

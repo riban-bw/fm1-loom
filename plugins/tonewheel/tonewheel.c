@@ -46,7 +46,9 @@ typedef struct {
 } tw_t;
 _Static_assert(sizeof(tw_t) <= LP_STATE_BYTES, "its state in a voice's");
 
-LP_INLINE float tw_bar(float k) { return (float)(int)(k * 8.0f + 0.5f) * 0.125f; }   /* a drawbar's nine steps */
+LP_INLINE float tw_bar(int step) { return (float)(step > 8 ? 8 : step) * 0.125f; }   /* a drawbar's nine steps */
+#define TW_STEPS "\0" "0\0" "1\0" "2\0" "3\0" "4\0" "5\0" "6\0" "7\0" "8\0"   /* (its names: separate strings, so no
+                                                                                 * "\0" and digit make an octal) */
 
 /* the busses' wheels for the note, turned for its pitch now (bend and glide in v->freq) */
 static void tw_tune(const lp_voice_t *v, tw_t *t)
@@ -102,10 +104,10 @@ static int tw_run(const lp_voice_t *v, float *l, float *r, int n)
         t->click = TW_CLICK * v->yknob[1] * (1.0f / 127.0f);
     }
     for (int b = 0; b < 4; b++)
-        lev[b] = tw_bar(v->knob[b]);
+        lev[b] = tw_bar(lp_index(v->knob[b]));
     for (int b = 0; b < 4; b++)
-        lev[4 + b] = tw_bar(v->xknob[b] * (1.0f / 127.0f));
-    lev[8] = tw_bar(v->yknob[0] * (1.0f / 127.0f));
+        lev[4 + b] = tw_bar((int)(v->xknob[b] + 0.5f));
+    lev[8] = tw_bar((int)(v->yknob[0] + 0.5f));
     for (int i = 0; i < n; i++)
         out[i] = 0.0f;
     for (int b = 0; b < TW_BUSES; b++) {
@@ -159,7 +161,7 @@ static void tw_picture(const lp_gfx_t *g, const lp_picture_t *p)
     const int top = 4, h = p->height - 12, w = 16, gap = 24, x0 = (240 - 8 * gap - w) / 2 - 8;
     for (int b = 0; b < TW_BUSES; b++) {
         const int k = b < 4 ? p->knob[b] : b < 8 ? p->xknob[b - 4] : p->yknob[0];
-        const int step = (k * 8 + 63) / 127, len = 6 + (h - 6) * step / 8, x = x0 + b * gap;
+        const int step = k > 8 ? 8 : k, len = 6 + (h - 6) * step / 8, x = x0 + b * gap;
         const int lit = b < 4 ? p->page == 0 : b < 8 ? p->page == 1 : p->page == 2;
         if (BLACK[b] && len > 6)
             tw_frame(g, x, top, w, len, lit ? LP_NOW : LP_DIM);
@@ -177,13 +179,15 @@ const lp_desc_t LP_SYMBOL = {
     .engine = 16,
     .name = "tonewheel",
     .page = "Upper",
-    .knob = {{"16'", 127, LP_PLAIN}, {"5 1/3'", 127, LP_PLAIN}, {"8'", 127, LP_PLAIN}, {"4'", 0, LP_PLAIN}},
-    .xknob = {{"2 2/3'", 0, LP_PLAIN}, {"2'", 0, LP_PLAIN}, {"1 3/5'", 0, LP_PLAIN}, {"1 1/3'", 0, LP_PLAIN}},
+    .knob = {{"16'" TW_STEPS, 8, LP_NAMES}, {"5 1/3'" TW_STEPS, 8, LP_NAMES}, {"8'" TW_STEPS, 8, LP_NAMES},
+             {"4'" TW_STEPS, 0, LP_NAMES}},
+    .xknob = {{"2 2/3'" TW_STEPS, 0, LP_NAMES}, {"2'" TW_STEPS, 0, LP_NAMES}, {"1 3/5'" TW_STEPS, 0, LP_NAMES},
+              {"1 1/3'" TW_STEPS, 0, LP_NAMES}},
     .stereo = 0,
     .cost = 5,
     .run = tw_run,
     .picture = tw_picture,
     .page3 = "Top",
-    .yknob = {{"1'", 0, LP_PLAIN}, {"click", 64, LP_PERCENT}},
+    .yknob = {{"1'" TW_STEPS, 0, LP_NAMES}, {"click", 64, LP_PERCENT}},
     .opt = {{"percussion", 0, LP_SWITCH}},
 };

@@ -11,7 +11,7 @@ PERC = {"off": (0, 0, 0, 0), "on": (1, 0, 0, 0)}
 
 def organ(name, role, s, perc="off", click=64, **kw):
     """a registration written as nine digits (the drawbars' steps, 0..8)"""
-    b = [round(int(c) * 127 / 8) for c in s]
+    b = [int(c) for c in s]
     P(name, role, "tonewheel", knobs=dict(zip(("16'", "5 1/3'", "8'", "4'"), b[:4])), x=tuple(b[4:8]),
       y=(b[8], click, 0, 0), opt=PERC[perc], **kw)
 

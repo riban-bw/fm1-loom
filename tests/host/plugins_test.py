@@ -107,6 +107,12 @@ int main(void)
             rp.b[0] = (uint8_t)(erases & 0x7F);
             rp.b[1] = (uint8_t)(erases >> 7 & 0x7F);
             rp.n = 2;
+        } else if (f[0] == 3) {                   /* (a firmware update's loader: raw bytes, a sector erased first) */
+            uint32_t off;
+            memcpy(&off, f + 1, 4);
+            if (off % 0x1000u == 0u)
+                memset(flash + off, 0xFF, 0x1000);
+            memcpy(flash + off, f + 5, n - 5);
         } else if (f[0] == 2) {
             n = AREA;
             fwrite(&n, 4, 1, stdout);
@@ -148,6 +154,19 @@ class Fake:
 
     def erases(self):
         return lp.num(self.req(1, []))
+
+    def update(self, plugs):
+        """a firmware update: its package's plugins written where they go, as the loader writes the extra region
+        (whole sectors, from the area's start)"""
+        end = (OFFS[-1] + SIZES[-1] + SECTOR - 1) // SECTOR * SECTOR
+        region = bytearray(b"\xFF" * end)
+        for k, _, blob, _ in plugs:
+            region[OFFS[k]:OFFS[k] + len(blob)] = blob
+        for s in range(0, end, 1024):
+            frame = bytes([3]) + struct.pack("<I", s) + bytes(region[s:s + 1024])
+            self.p.stdin.write(struct.pack("<I", len(frame)) + frame)
+            self.p.stdin.flush()
+            assert struct.unpack("<I", self.p.stdout.read(4))[0] == 0
 
     def flash(self):
         return bytes(self.req(2, []))
@@ -202,11 +221,14 @@ def added_tests(link, d, pack):
     lp.run(link, "uninstall", ["all"], pack)
     assert not extra()
     a = lp.area(link)
-    assert a["units"] == AREA // ALIGN and a["end"] == OFFS[-1] + SIZES[-1]
+    assert a["units"] == AREA // ALIGN - 1 and a["end"] == OFFS[-1] + SIZES[-1], "all but the record's unit"
+    rec = AREA - ALIGN
+    assert link.req(lp.XWRITE, [rec & 0x7F, rec >> 7 & 0x7F, rec >> 14] + lp.pack7(bytes(16)))[-1] == 1, \
+        "no write over the record"
     grand = lplug(d / "grand.lplug", "grand", 15, 6000)
     lp.run(link, "install", [grand], None)
     g = extra()["grand"]
-    assert g["at"] == (AREA - 6048) // ALIGN * ALIGN and not g["running"], "at the top"
+    assert g["at"] == (AREA - ALIGN - 6048) // ALIGN * ALIGN and not g["running"], "at the top, below the record"
     fl = link.flash()
     for i, r in enumerate(RELOCS):
         assert struct.unpack_from("<I", fl, g["at"] + r)[0] == XIP + g["at"] + 48 + 8 * i, "moved to where it is"
@@ -219,17 +241,22 @@ def added_tests(link, d, pack):
     assert link.erases() == e0, "into erased flash: no erase"
     lp.run(link, "install", [lplug(d / "other.lplug", "other", 15, 500)], None)
     lp.run(link, "install", [lplug(d / "anyone.lplug", "anyone", 0, 300)], None)
-    refused(lambda: lp.run(link, "install", [lplug(d / "fifth.lplug", "fifth", 16, 200)], None),
-            "four added engines at most")
-    fxs = [lplug(d / f"fx{k}.lplug", f"fx{k}", FX, 200 + 40 * k) for k in range(5)]
-    for f in fxs[:4]:                             # (the effects counted apart from the engines)
+    more = [f"more{k}" for k in range(lp.ENGINES - 4)]   # (the places' worth)
+    for n in more:
+        lp.run(link, "install", [lplug(d / f"{n}.lplug", n, 0, 150)], None)
+    refused(lambda: lp.run(link, "install", [lplug(d / "extra.lplug", "extra", 16, 200)], None),
+            f"{lp.ENGINES} added engines at most")
+    lp.run(link, "uninstall", more, None)
+    fxs = [lplug(d / f"fx{k}.lplug", f"fx{k}", FX, 200 + 40 * k) for k in range(lp.EFFECTS + 1)]
+    for f in fxs[:-1]:                            # (the effects counted apart from the engines)
         lp.run(link, "install", [f], None)
-    refused(lambda: lp.run(link, "install", [fxs[4]], None), "four added effects at most")
+    refused(lambda: lp.run(link, "install", [fxs[-1]], None), f"{lp.EFFECTS} added effects at most")
     assert all(p["kind"] == "effect" and not p["engine"] for n, p in extra().items() if n.startswith("fx"))
     link.req(0, [])
     places = sorted((p["id"], p["engine"]) for n, p in extra().items() if p["kind"] == "effect")
-    assert [e for _, e in places] == list(range(EF_PLUG0, EF_PLUG0 + 4)), f"the effects' places, lowest id first {places}"
-    lp.run(link, "uninstall", [f"fx{k}" for k in range(4)], None)
+    assert [e for _, e in places] == list(range(EF_PLUG0, EF_PLUG0 + lp.EFFECTS)), \
+        f"the effects' places, lowest id first {places}"
+    lp.run(link, "uninstall", [f"fx{k}" for k in range(lp.EFFECTS)], None)
     assert all(p["kind"] == "engine" for p in extra().values())
     ran = {n: p["engine"] for n, p in extra().items()}
     first, second = sorted(["grand", "other"], key=id_of)
@@ -276,6 +303,26 @@ def added_tests(link, d, pack):
         assert fl[OFFS[k] + 32:OFFS[k] + SIZES[k]][:len(image(k, 100 + 900 * k)) - 32] == image(k, 100 + 900 * k)[32:]
     lp.run(link, "uninstall", ["all"], pack)
     assert lp.marked(b"..AT..", 0xF04) and not lp.marked(b"..AT..", 0xF05) and lp.marked(b"AT", 0x1F06)
+
+
+def record_tests(link, pack, plugs, state):
+    """what the user took away stays away past a firmware update, which puts the others back (app/plugins.c LP_REC)"""
+    lace, acid = 1 << 7, 1 << 9
+    lp.run(link, "uninstall", ["lace", "acid"], pack)
+    link.update(plugs)
+    link.req(0, [])
+    assert state() == (ALL ^ lace ^ acid, ALL ^ lace ^ acid, lace | acid), "an update keeps what the user took away"
+    lp.run(link, "install", ["lace"], pack)
+    link.update(plugs)
+    link.req(0, [])
+    assert state() == (ALL ^ acid, ALL ^ acid, acid), "installed again: an update keeps it"
+    e0 = link.erases()
+    lp.run(link, "install", ["acid"], pack)
+    link.update(plugs)
+    link.req(0, [])
+    assert state() == (ALL, ALL, 0) and link.erases() == e0, "all there again"
+    fl = link.flash()
+    assert struct.unpack_from("<I", fl, AREA - ALIGN)[0] == 0x564D524C, "the record, in the area's last unit"
 
 
 def main():
@@ -325,6 +372,7 @@ def main():
         link.req(0, [])
         assert state() == (ALL, ALL, 0), "rewritten over what the other build's left: its sector erased"
         lp.run(link, "list", [], pack)
+        record_tests(link, pack, plugs, state)
         added_tests(link, Path(d), pack)
         link.p.stdin.close()
         assert link.p.wait() == 0, "the harness ran clean"

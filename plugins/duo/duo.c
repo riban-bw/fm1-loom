@@ -41,11 +41,6 @@ LP_INLINE float duo_osc(float p, float dt, float m, float pw)
     const float pulse = (p < pw ? 1.0f : -1.0f) + duo_blep(p, dt) - duo_blep(duo_frac(p + 1.0f - pw), dt);
     return saw + m * (pulse - saw);
 }
-LP_INLINE int duo_semis(float k)
-{
-    const float b = (k * 127.0f - 64.0f) * (24.0f / 63.0f);
-    return (int)(b < 0.0f ? b - 0.5f : b + 0.5f);
-}
 
 static int duo_run(const lp_voice_t *v, float *l, float *r, int n)
 {
@@ -68,7 +63,7 @@ static int duo_run(const lp_voice_t *v, float *l, float *r, int n)
     }
     s->wander = fm_clampf(s->wander + 0.03f * duo_rand(v->rng) - 0.003f * s->wander, -2.0f, 2.0f);
     dt[0] = f0 * fm_exp2f(slop * (s->off[0] + s->wander) * (1.0f / 1200.0f));
-    dt[1] = f0 * fm_exp2f(((float)duo_semis(v->knob[3]) + v->knob[2] * 0.3f) * (1.0f / 12.0f) +
+    dt[1] = f0 * fm_exp2f(((float)lp_semitones(v->knob[3]) + v->knob[2] * 0.3f) * (1.0f / 12.0f) +
                           slop * (s->off[1] - s->wander) * (1.0f / 1200.0f));
     dt[0] = fm_minf(dt[0], 0.45f);
     dt[1] = fm_minf(dt[1], 0.45f);
@@ -107,7 +102,7 @@ static int duo_run(const lp_voice_t *v, float *l, float *r, int n)
 static void duo_picture(const lp_gfx_t *g, const lp_picture_t *p)
 {
     const float m = (float)p->knob[0] / 127.0f, pw = 0.5f - 0.45f * (float)p->knob[1] / 127.0f;
-    const float ratio = fm_exp2f(((float)duo_semis((float)p->knob[3] / 127.0f) +
+    const float ratio = fm_exp2f(((float)(p->knob[3] - 64) +
                                   0.3f * (float)p->knob[2] / 127.0f) * (1.0f / 12.0f));
     const float sp = (float)p->xknob[1] / 127.0f, sl = (float)p->xknob[0] / 127.0f, h = (float)p->height;
     const int wc = p->page == 0 ? LP_NOW : LP_DIM, vc = p->page == 1 ? LP_NOW : LP_DIM;
@@ -131,7 +126,7 @@ const lp_desc_t LP_SYMBOL = {
     .name = "duo",
     .page = "Voice",
     .knob = {{"wave", 0, LP_PERCENT}, {"width", 40, LP_PERCENT}, {"detune", 40, LP_PERCENT},
-             {"interval", 64, LP_BIPOLAR}},
+             {"interval", 64, LP_SEMITONES}},
     .xknob = {{"slop", 50, LP_PERCENT}, {"spread", 60, LP_PERCENT}, {"pwm", 30, LP_PERCENT}, {"noise", 0, LP_PERCENT}},
     .opt = {{"sync", 0, LP_SWITCH}},
     .stereo = 1,

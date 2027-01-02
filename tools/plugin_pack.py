@@ -28,7 +28,7 @@ import build  # noqa: E402
 sys.path.insert(0, str(ROOT / "tools"))
 import plugin_presets  # noqa: E402
 
-MAGIC, HDR, SECTOR, ALIGN, ID_FIRST, ENGINES, NAME_LEN = 0x32584C4C, 48, 0x1000, 64, 15, 4, 12
+MAGIC, HDR, SECTOR, ALIGN, ID_FIRST, ENGINES, NAME_LEN = 0x32584C4C, 48, 0x1000, 64, 15, 16, 12
 ABI = int(re.search(r"#define LP_ABI (\d+)u", (Path(__file__).resolve().parent.parent / "app" / "dsp" / "loomplug.h")
                     .read_text()).group(1))   # (loomplug.h's, so the two never differ)
 STATE_MAX, STATE_DEF = 3072, 272           # (app/dsp/loomplug.h LP_STATE_MAX, LP_STATE_BYTES)

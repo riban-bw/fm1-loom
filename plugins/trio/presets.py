@@ -1,15 +1,14 @@
 # SPDX-License-Identifier: MPL-2.0
 # trio's presets (tools/plugin_presets.py packs them into trio.lplug; recipes as tools/presets/lib.py says). knobs:
-# wave (0 triangle, 22 sharktooth, 44 saw, 64 square, 85 wide pulse, 107 narrow pulse), detune, interval (osc 3's:
-# semis()), drive; x = (osc 1, osc 2, osc 3, noise)'s levels. Its sound is the track's ladder filter's and its envelope's.
+# wave (a name: TRI .. NARROW below), detune, interval (osc 3's, in semitones: semis()), drive; x = (osc 1, osc 2, osc 3, noise)'s levels. Its sound is the track's ladder filter's and its envelope's.
 from lib import P
 
 
 def semis(s):
-    return round(64 + s * 63 / 24)
+    return 64 + s
 
 
-TRI, SHARK, SAW, SQUARE, WIDE, NARROW = 0, 22, 44, 64, 85, 107
+TRI, SHARK, SAW, SQUARE, WIDE, NARROW = range(6)
 
 # The first: its sound when the engine is chosen
 P("trio bass", "bass", "trio", knobs=dict(wave=SAW, detune=25, interval=semis(-12), drive=60), volume=104,

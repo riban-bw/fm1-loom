@@ -163,7 +163,7 @@ param 12 23 50
 midi B9 5D 7F
 wait 40
 expect par12.23 50
-# the master on 11: level, EQ, a list scaled (Master FX's effect, the catalog's 0..23: its 20 and 4 places for added effects), release; its knob 3 on 29
+# the master on 11: level, EQ, a list scaled (Master FX's effect, the catalog's 0..35: its 20 and 16 places for added effects), release; its knob 3 on 29
 midi BA 07 29
 midi BA 10 2A
 midi BA 14 7F
@@ -172,17 +172,17 @@ midi BA 1D 30
 wait 40
 expect mst.level 41
 expect mst.lo 42
-expect mst.color 23
+expect mst.color 35
 expect mst.release 43
 expect mst.ck3 48
 midi BA 14 40
 wait 40
-expect mst.color 12
-# rounding, on a range that isn't 0..127: the effect's 0..23 rounds 0x03 up to 1, 0x02 down to 0
-midi BA 14 03
+expect mst.color 18
+# rounding, on a range that isn't 0..127: the effect's 0..35 rounds 0x02 up to 1, 0x01 down to 0
+midi BA 14 02
 wait 40
 expect mst.color 1
-midi BA 14 02
+midi BA 14 01
 wait 40
 expect mst.color 0
 # recorded: REC held while playing, a CC on channel 3 writes T3's lane, not T2's (T2 selected); REC off records nothing
@@ -430,7 +430,7 @@ wait 20
 expect par2.48 99
 expect_out USB B1 07 63
 
-# scaling on a non-0..127 range (the effect 0..23: the delay 16 -> 88, rumble 17 -> 94; PRESET steps it on Master FX, in the list's order), and a knob
+# scaling on a non-0..127 range (the effect 0..35: the delay 16 -> 58, rumble 17 -> 62; PRESET steps it on Master FX, in the list's order), and a knob
 # past its end: no re-send (the mix at 127)
 projnew
 tap GLO
@@ -442,10 +442,10 @@ expect mst.color 16
 out
 turn PRESET 1
 wait 20
-expect_out USB BA 14 5E
+expect_out USB BA 14 3E
 turn PRESET -1
 wait 20
-expect_out USB BA 14 58
+expect_out USB BA 14 3A
 ccreset
 turn K4 1
 wait 20

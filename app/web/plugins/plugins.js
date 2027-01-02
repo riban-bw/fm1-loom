@@ -4,8 +4,8 @@
 // (tools/plugins_page.py)
 import { crc32, pack7 } from "../samples/loom_samples.js";
 
-export const ENGINES = 4;   // (app/dsp/loomplug.h LP_ENGINES: the added engines at most)
-export const EFFECTS = 4;   // (LP_EFFECTS: the added effects at most)
+export const ENGINES = 16;  // (app/dsp/loomplug.h LP_ENGINES: the added engines at most, as the RAM allows)
+export const EFFECTS = 16;  // (LP_EFFECTS: the added effects at most)
 const added = (p) => p.kind === 2 || p.kind === 3;   // (PL_XINFO's kinds: an added engine, an added effect)
 export const PL_XINFO = 52, PL_XERASE = 53, PL_XWRITE = 54, PL_XMAP = 56, PL_XREMOVE = 57;   // (48..51 until 2027-01)
 export const PL_RC = { 1: "a size or offset", 2: "erasing", 3: "writing", 4: "another plugin is there",
@@ -72,23 +72,29 @@ async function ask(link, cmd, args, ms, what) {
 // pid (its plugin id), name }], erased: [a unit's bytes all
 // erased] }; null: a firmware without that
 export async function areaInfo(link) {
-  const r = await link.retry(PL_XINFO, [], 3000).catch(() => []);
-  if (r.length < 12) return null;
-  const align = r[1] * 16, plugs = [];
-  let a = 12;
-  for (let i = 0; i < r[11]; i++) {
-    if (r.length < a + 8) return null;
-    const p = { kind: r[a], id: r[a + 1], at: num(r.slice(a + 2, a + 4)) * align, size: num(r.slice(a + 4, a + 7)),
-      live: !!(r[a + 7] & 1), running: !!(r[a + 7] & 2), whole: !!(r[a + 7] & 4), name: null };
-    a += 8;
-    if (added(p)) {
-      if (r.length < a + 15) return null;
-      p.pid = num(r.slice(a, a + 4));
-      const n = r.slice(a + 4, a + 15);
-      p.name = String.fromCharCode(...n.slice(0, n.indexOf(0) < 0 ? 11 : n.indexOf(0)));
-      a += 15;
+  const plugs = [];
+  let r = null, align = 0;
+  while (!r || plugs.length < r[11]) {   // (in parts: as many entries as a reply holds, then from the next)
+    r = await link.retry(PL_XINFO, [plugs.length], 3000).catch(() => []);
+    if (r.length < 12) return null;
+    align = r[1] * 16;
+    const got = plugs.length;
+    let a = 12;
+    while (a < r.length && plugs.length < r[11]) {
+      if (r.length < a + 8) return null;
+      const p = { kind: r[a], id: r[a + 1], at: num(r.slice(a + 2, a + 4)) * align, size: num(r.slice(a + 4, a + 7)),
+        live: !!(r[a + 7] & 1), running: !!(r[a + 7] & 2), whole: !!(r[a + 7] & 4), name: null };
+      a += 8;
+      if (added(p)) {
+        if (r.length < a + 15) return null;
+        p.pid = num(r.slice(a, a + 4));
+        const n = r.slice(a + 4, a + 15);
+        p.name = String.fromCharCode(...n.slice(0, n.indexOf(0) < 0 ? 11 : n.indexOf(0)));
+        a += 15;
+      }
+      plugs.push(p);
     }
-    plugs.push(p);
+    if (plugs.length === got && plugs.length < r[11]) return null;   // (a reply with none: not this firmware's)
   }
   const m = await link.retry(PL_XMAP, [], 3000);
   const units = num(m.slice(0, 2)), erased = [];

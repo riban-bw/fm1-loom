@@ -104,12 +104,14 @@ const char *txt(const char *s, char b[static TXT_MAX])
     const uint16_t at = (uint16_t)NAME_OF(s);
     if (!txt_packed(s))
         return s;
-    if (at >= NM_FX0) {                              /* (an added effect's: dsp/efx.c) */
-        const char *x = efx_lp_text((int)((at - NM_FX0) / 4u), (int)((at - NM_FX0) % 4u));
+    if (at >= NM_FX0) {                              /* (an added effect's: dsp/efx.c, its block's) */
+        const int p = synth_lent(1, (int)((at - NM_FX0) / 4u));
+        const char *x = p < 0 ? 0 : efx_lp_text(p, (int)((at - NM_FX0) % 4u));
         return x ? x : "-";
     }
-    if (at >= NM_EXT0) {
-        const char *x = synth_plugin_name(LP_ID_FIRST + (at - NM_EXT0) / NM_EXT_N, (at - NM_EXT0) % NM_EXT_N);
+    if (at >= NM_EXT0) {                             /* (an added engine's knob: synth.c LP_NAME, its block's) */
+        const int e = synth_lent(0, (int)((at - NM_EXT0) / NM_EXT_N));
+        const char *x = e < 0 ? 0 : synth_plugin_name(e, 2 + (int)((at - NM_EXT0) % NM_EXT_N));
         return x ? x : "";
     }
     if (at >= NM_CC0)
@@ -130,6 +132,8 @@ const char *nm_at(names_t t, uint32_t i)
     const uint16_t tu = (uint16_t)t;
     uint32_t at = tu, k = 0;
     char b[1];
+    if (tu >= NAMES_LP0)                             /* (an added plugin's names knob: synth.c LP_LIST) */
+        return synth_plugin_list(tu - NAMES_LP0, i);
     if (tu >= NAMES_RAM0)                            /* (a table made in RAM: synth.c lparam_of) */
         return NAMES_OWN[tu - NAMES_RAM0][i];
     if (tu == EG_NAME && synth_plugin_name((int)i, 0))
@@ -7725,7 +7729,7 @@ static void draw_engine(int trk)
     case EG_TULLE: pic_tulle(p); break;
     case EG_CANE: pic_cane(p); break;
     case EG_LACE: pic_lace(p); break;
-    case EG_PLUG0: case EG_PLUG0 + 1: case EG_PLUG0 + 2: case EG_PLUG0 + 3: pic_plugin(p, eg); break;
+    case EG_PLUG0 ... NENGINE - 1: pic_plugin(p, eg); break;   /* (the added places) */
     case EG_TARTAN: pic_tartan(p); break;
     case EG_VOILE: pic_voile(p); break;
     case EG_KNIT: pic_knit(p, ui.page == P_OSC2); break;
@@ -8580,7 +8584,7 @@ static void slot_memo(char *t, int pg)
 }
 static void draw_slot(int pg)
 {
-    _Static_assert(sizeof ABOUT_OFF / sizeof ABOUT_OFF[0] == NEF, "ABOUT_OFF matches NEF");
+    _Static_assert(sizeof ABOUT_OFF / sizeof ABOUT_OFF[0] == NEF_ROWS, "ABOUT_OFF matches EFX (NEF_ROWS)");
     uint8_t mp[NTP];
     int trk, q;
     const uint8_t *p = slot_vals(pg, mp, &trk, &q);
@@ -8617,7 +8621,7 @@ static void draw_slot(int pg)
         if (about)
             s_cat(t, about);
         else
-            bpe_cat(t, ABOUT_OFF[ef]);
+            bpe_cat(t, ABOUT_OFF[EFX_ROW(ef)]);
         if (LARGE)
             ui_t(1, 62, t, FSPEC(FT_XS, AL_L, CK_DIM));
         else

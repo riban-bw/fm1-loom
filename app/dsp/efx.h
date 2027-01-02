@@ -16,9 +16,11 @@
 /* ---- the catalog: numbers fixed, a new effect only ever appended ---- */
 enum { EF_OFF, EF_DRIVE, EF_RAT, EF_FOLD, EF_CRUSH, EF_RING, EF_TILT, EF_TAPE, EF_SAMPLER, EF_LOFI, EF_TREMOLO,
        EF_PHASER, EF_UNIVIBE, EF_CHORUS, EF_JUNO, EF_AUTOWAH, EF_DELAY, EF_RUMBLE, EF_REVERB, EF_GATE,
-       EF_PLUG0, EF_PLUG1, EF_PLUG2, EF_PLUG3, NEF };   /* (EF_PLUG0..: the added effect plugins' places, 2027-01) */
+       EF_PLUG0, NEF = EF_PLUG0 + 16 };   /* (EF_PLUG0..: the added effect plugins' places, 2027-01) */
 _Static_assert(NEF == EF_PLUG0 + LP_EFFECTS, "a place each for the added effects (loomplug.h)");
 #define NEF_OWN EF_PLUG0                     /* the firmware's own (and its effect plugins'), EFX_ORDER's */
+#define NEF_ROWS (NEF_OWN + 1)               /* the catalog's rows: the own ones, then one for every added place */
+#define EFX_ROW(ef) ((ef) < EF_PLUG0 ? (ef) : EF_PLUG0)
 enum { EFG_NONE, EFG_DIRT, EFG_COLOR, EFG_MOVE, EFG_SPACE, NEFG };   /* the groups (PRESETS steps through them) */
 NAMES_EXT(EFG_NAME, NEFG);
 /* how a knob's value reads: 00..99, a percentage, bipolar (64 = 0), the LFO's rate (synced divisions, then Hz), one of
@@ -38,12 +40,12 @@ typedef struct {
     uint8_t def[3], kind[3];                 /* the knobs' defaults (0..127) and kinds (EK_*) */
     uint8_t xdef[4];                         /* the extras' */
 } efx_info_t;
-extern const efx_info_t EFX[NEF];
+extern const efx_info_t EFX[NEF_ROWS];   /* (by EFX_ROW: every added place shares its row) */
 /* the plugin each effect's code is in (dsp/plug.h: dirt, motion, delay, reverb; NPLUG: the firmware's own, off). One
  * whose plugin is not installed passes dry (a send's: silent), takes no memory and is not offered */
-extern const uint8_t EFX_PLUG[NEF];
+extern const uint8_t EFX_PLUG[NEF_ROWS];
 int efx_here(int ef);                        /* (out of line: the audio's RAM code calls it, from the flash) */
-/* ---- the added effects (loomplug.h lp_fx_desc_t): four places, EF_PLUG0 .., given out at the start (plugins.c, as
+/* ---- the added effects (loomplug.h lp_fx_desc_t): LP_EFFECTS places, EF_PLUG0 .., given out at the start (plugins.c, as
  * the added engines' are). A slot with one keeps its plugin's id in its four extras: efx_bind (a project, a preset
  * opened) moves it to the place its plugin has here; not installed, to a free place (silent, its values kept) or,
  * none free, where it is (silent: efx_lp_mine) ---- */

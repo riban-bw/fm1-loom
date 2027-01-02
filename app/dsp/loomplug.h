@@ -42,11 +42,13 @@ _Static_assert(sizeof(lp_hdr_t) == LP_HDR, "the header");
 #define LP_SUB 16                     /* run() is asked for at most this many samples */
 #define LP_STATE_BYTES 272u           /* a voice's state (float aligned) when lp_desc_t.state is 0 */
 #define LP_STATE_MAX 3072u            /* the most it may ask for */
-#define LP_ID_FIRST 15                /* the engine numbers the added plugins are given, four places (the FM-1 gives
-                                       * each its place at the start: the one it would like, if free, else the first
-                                       * free). A track keeps its plugin's id in its sound (synth.h tp_lpid), so a
+#define LP_ID_FIRST 15                /* the engine numbers the added plugins are given, LP_ENGINES places (the FM-1
+                                       * gives each its place at the start: the one it would like, if free, else the
+                                       * first free). A track keeps its plugin's id in its sound (synth.h tp_lpid), so a
                                        * project or preset finds it at whatever place it has */
-#define LP_ENGINES 4
+#define LP_ENGINES 16                 /* the added engines installed at once: what the flash, the voices' RAM (shared
+                                       * out by what is installed) and the CPU (an engine runs only while it plays)
+                                       * allow, up to this many places (RAM for each: PLUGINS.md Space) */
 #define LP_ID_BITS 28                 /* an id: 28 bits (the sound keeps it in four of its 7-bit bytes) */
 #define LP_ID_NONE 64u                /* what a sound holds there with no id (knit's): 0 or this */
 #define LP_ID_OK(id) ((id) < (1u << LP_ID_BITS) && (id) != 0u && (id) != LP_ID_NONE)
@@ -87,17 +89,49 @@ typedef struct {
                                        * (yknob): light what its knobs turn */
 } lp_picture_t;
 
-enum { LP_PLAIN, LP_PERCENT, LP_BIPOLAR, LP_SWITCH };   /* how a knob shows its 0..127 (bipolar: 64 is 0); a switch is
-                                       * 0 (off) or 1 (on), its default too */
+/* how a knob shows its value. Plain, percent and bipolar (64 is 0) hold 0..127. A switch holds 0 (off) or 1 (on), its
+ * default too. Names holds the index of one of its names, 0 .. n-1 (at most LP_NAMES_MAX), shown by name: they follow
+ * the knob's own name in its string, each ended by a 0, and an empty one ends the list: "wave\0saw\0square\0" (the
+ * compiler adds the last 0). Semitones holds 64 - 24 .. 64 + 24, shown as "-24 st" .. "+24 st" (64: 0).
+ * run() reads a names knob's index, or a semitones knob's interval, with lp_index() or lp_semitones(): knob[] holds
+ * value / 127 for every kind, xknob[], yknob[] and opt[] the value itself */
+enum { LP_PLAIN, LP_PERCENT, LP_BIPOLAR, LP_SWITCH, LP_NAMES, LP_SEMITONES };
+#define LP_NAMES_MAX 32
+#define LP_SEMI_RANGE 24
 typedef struct {
-    const char *name;                 /* short: what fits under a knob (about 8 letters); 0: no knob */
+    const char *name;                 /* short: what fits under a knob (about 8 letters), then a names knob's names;
+                                       * 0: no knob */
     uint8_t def, kind;
 } lp_knob_t;
+LP_INLINE int lp_index(float knob) { return (int)(knob * 127.0f + 0.5f); }   /* a names knob's index, from knob[] */
+LP_INLINE int lp_semitones(float knob) { return (int)(knob * 127.0f + 0.5f) - 64; }   /* a semitones knob's, from knob[] */
+/* name i of a names knob's string (as lp_knob_t.name holds it), 0 past the last; and how many there are */
+LP_INLINE const char *lp_name_at(const char *s, int i)
+{
+    if (!s)
+        return 0;
+    while (*s)                        /* (to the knob's own name's end) */
+        s++;
+    for (int k = 0; k < LP_NAMES_MAX && *++s; k++) {   /* (each name from its first letter; an empty one ends them) */
+        if (k == i)
+            return s;
+        while (*s)
+            s++;
+    }
+    return 0;
+}
+LP_INLINE int lp_names_count(const char *s)
+{
+    int n = 0;
+    while (lp_name_at(s, n))
+        n++;
+    return n;
+}
 
 /* what a plugin is. abi, engine, id and name must stay first (tools/plugin_pack.py reads them) */
 typedef struct lp_desc {
     uint32_t abi;                     /* LP_ABI */
-    uint32_t engine;                  /* the engine number it would like (15..18), 0: any. Two plugins may ask for one:
+    uint32_t engine;                  /* the engine number it would like (15..30), 0: any. Two plugins may ask for one:
                                        * the second goes to another */
     uint32_t id;                      /* 0: its name's (tools/plugin_pack.py, a CRC of it). Projects and presets find
                                        * the plugin by it: keep it (and so its name, when 0) once people use it. Give
@@ -145,7 +179,7 @@ LP_INLINE uint32_t lp_rand(uint32_t *s)
  * it with the dry by the slot's mix (a send's return is wet). A slot keeps the plugin's id in its four extras, so an
  * effect plugin has its three knobs and no extras */
 #define LP_FX 0x5846u                 /* lp_desc_t.engine's word in an effect's description ("FX") */
-#define LP_EFFECTS 4                  /* the added effects installed at once */
+#define LP_EFFECTS 16                 /* the added effects installed at once (places, as LP_ENGINES) */
 #define LP_FX_SUB 32                  /* its run() is asked for at most this many frames */
 #define LP_FX_MEM_MAX 65536u          /* the most memory it may ask for, bytes */
 enum { LP_DIRT = 1, LP_COLOR, LP_MOVEMENT, LP_SPACE };   /* the effects list's groups, where it is shown */
@@ -161,7 +195,8 @@ typedef struct lp_fx_desc {
     uint32_t kind;                    /* LP_FX */
     uint32_t id;                      /* as an engine's (lp_desc_t.id) */
     char name[LP_NAME_LEN];
-    lp_knob_t knob[3];                /* its knobs: name, default, how it shows (LP_PLAIN, LP_PERCENT, LP_BIPOLAR) */
+    lp_knob_t knob[3];                /* its knobs: name, default, how it shows (LP_PLAIN, LP_PERCENT, LP_BIPOLAR,
+                                       * LP_NAMES) */
     uint8_t group;                    /* LP_DIRT .. LP_SPACE */
     uint8_t mix;                      /* its mix's default on a track's or the master's slot, 0..127 */
     uint8_t tail;                     /* 1: it rings on after its input stops (a delay, a reverb): a track's slot runs

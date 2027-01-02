@@ -57,7 +57,7 @@ LP_INLINE float vz_wave(const lp_voice_t *v, int w, const vz_knee_t *k, float x,
 static int vz_run(const lp_voice_t *v, float *l, float *r, int n)
 {
     vz_t *s = (vz_t *)(void *)v->state;
-    const int wave = (int)(v->knob[0] * 7.0f + 0.5f), mode = (int)(v->knob[1] * 2.0f + 0.5f);
+    const int wave = lp_index(v->knob[0]) & 7, mode = lp_index(v->knob[1]) > 2 ? 2 : lp_index(v->knob[1]);
     const float f = fm_clampf(v->freq, 8.0f, 12000.0f) * (1.0f / LP_SR);
     const float fm = f * fm_exp2f((float)(int)(v->knob[3] * 36.0f + 0.5f) * (1.0f / 12.0f));
     const float fb = f * fm_exp2f(v->xknob[1] * (50.0f / 127.0f / 1200.0f)), fmb = fm * (fb / f);
@@ -107,7 +107,7 @@ static int vz_run(const lp_voice_t *v, float *l, float *r, int n)
 /* the carrier's wave, one cycle, bent by the modulator as it plays */
 static void vz_picture(const lp_gfx_t *g, const lp_picture_t *p)
 {
-    const int wave = (p->knob[0] * 7 + 63) / 127, mode = (p->knob[1] * 2 + 63) / 127;
+    const int wave = p->knob[0] & 7, mode = p->knob[1] > 2 ? 2 : p->knob[1];
     const float mid = (float)p->height * 0.5f, high = (float)p->height * 0.32f;
     const float a = (float)p->knob[2] / 127.0f * (0.4f + 0.6f * p->level);
     uint32_t rng = 0x9E3779B9u;
@@ -135,7 +135,8 @@ const lp_desc_t LP_SYMBOL = {
     .engine = 18,
     .name = "vz",
     .page = "Env",
-    .knob = {{"wave", 18, LP_PLAIN}, {"mode", 127, LP_PLAIN}, {"depth", 90, LP_PLAIN}, {"ratio", 42, LP_PLAIN}},
+    .knob = {{"wave\0sine\0saw 1\0saw 2\0saw 3\0saw 4\0saw 5\0noise 1\0noise 2\0", 1, LP_NAMES},
+             {"mode\0mix\0ring\0phase\0", 2, LP_NAMES}, {"depth", 90, LP_PLAIN}, {"ratio", 42, LP_PLAIN}},
     .xknob = {{"decay", 50, LP_PLAIN}, {"detune", 20, LP_PLAIN}, {"line B", 100, LP_PLAIN}, {"vel", 64, LP_PLAIN}},
     .stereo = 0,
     .glide = 0x4,

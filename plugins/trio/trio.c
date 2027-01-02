@@ -44,16 +44,11 @@ LP_INLINE float trio_wave(int w, float p, float dt)
     pw = w == 3 ? 0.5f : w == 4 ? 0.3f : 0.12f;
     return (p < pw ? 1.0f : -1.0f) + trio_blep(p, dt) - trio_blep(trio_frac(p + 1.0f - pw), dt);
 }
-LP_INLINE int trio_semis(float k)          /* the interval knob (0..1) to semitones: 64 none */
-{
-    const float b = (k * 127.0f - 64.0f) * (24.0f / 63.0f);
-    return (int)(b < 0.0f ? b - 0.5f : b + 0.5f);
-}
 
 static int trio_run(const lp_voice_t *v, float *l, float *r, int n)
 {
     trio_t *s = (trio_t *)(void *)v->state;
-    const int w = (int)(v->knob[0] * 5.99f);
+    const int w = lp_index(v->knob[0]) > 5 ? 5 : lp_index(v->knob[0]);
     const float det = v->knob[1] * (0.25f / 12.0f), f0 = fm_clampf(v->freq, 8.0f, 12000.0f) / LP_SR;
     const float lev[3] = {v->xknob[0] * (1.0f / 127.0f), v->xknob[1] * (1.0f / 127.0f), v->xknob[2] * (1.0f / 127.0f)};
     const float noise = v->xknob[3] * (0.7f / 127.0f), g = 0.4f + 3.6f * v->knob[3] * v->knob[3];
@@ -71,7 +66,7 @@ static int trio_run(const lp_voice_t *v, float *l, float *r, int n)
     }
     dt[0] = f0 * fm_exp2f(s->drift[0] * (0.03f / 12.0f));
     dt[1] = f0 * fm_exp2f(det + s->drift[1] * (0.03f / 12.0f));
-    dt[2] = f0 * fm_exp2f(((float)trio_semis(v->knob[2]) - 0.6f * det * 12.0f + s->drift[2] * 0.03f) * (1.0f / 12.0f));
+    dt[2] = f0 * fm_exp2f(((float)lp_semitones(v->knob[2]) - 0.6f * det * 12.0f + s->drift[2] * 0.03f) * (1.0f / 12.0f));
     for (int k = 0; k < 3; k++)
         dt[k] = fm_minf(dt[k], 0.45f);
     for (int i = 0; i < n; i++) {
@@ -99,9 +94,9 @@ static int trio_run(const lp_voice_t *v, float *l, float *r, int n)
  * a fourth of dots; the engine page lights the waves (their shape and pitch), the Mixer page the levels at the left */
 static void trio_picture(const lp_gfx_t *g, const lp_picture_t *p)
 {
-    const int w = (int)((float)p->knob[0] * (5.99f / 127.0f)), lane = (p->height - 8) / 4;
+    const int w = p->knob[0] > 5 ? 5 : p->knob[0], lane = (p->height - 8) / 4;
     const float cyc[3] = {2.0f, 2.0f * fm_exp2f((float)p->knob[1] * (0.25f / 12.0f / 127.0f)),
-                          2.0f * fm_exp2f((float)trio_semis((float)p->knob[2] * (1.0f / 127.0f)) * (1.0f / 12.0f))};
+                          2.0f * fm_exp2f((float)(p->knob[2] - 64) * (1.0f / 12.0f))};
     const uint8_t lv[4] = {p->xknob[0], p->xknob[1], p->xknob[2], p->xknob[3]};
     const int wc = p->page == 0 ? LP_NOW : LP_DIM, mc = p->page == 1 ? LP_NOW : LP_DIM;
     for (int k = 0; k < 4; k++) {
@@ -132,7 +127,8 @@ const lp_desc_t LP_SYMBOL = {
     .engine = 0,
     .name = "trio",
     .page = "Mixer",
-    .knob = {{"wave", 50, LP_PLAIN}, {"detune", 30, LP_PERCENT}, {"interval", 64, LP_BIPOLAR}, {"drive", 40, LP_PERCENT}},
+    .knob = {{"wave\0triangle\0shark\0saw\0square\0wide\0narrow\0", 2, LP_NAMES}, {"detune", 30, LP_PERCENT},
+             {"interval", 64, LP_SEMITONES}, {"drive", 40, LP_PERCENT}},
     .xknob = {{"osc 1", 127, LP_PERCENT}, {"osc 2", 110, LP_PERCENT}, {"osc 3", 0, LP_PERCENT}, {"noise", 0, LP_PERCENT}},
     .stereo = 0,
     .glide = 0xA,

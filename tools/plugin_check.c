@@ -7,6 +7,34 @@
 #include <string.h>
 #include PLUGIN_SOURCE
 
+/* a knob's lowest and highest values, as the FM-1 gives them (loomplug.h: a switch 0..1, names 0..n-1, semitones 64 +-
+ * LP_SEMI_RANGE, the rest 0..127) */
+static float lo_of(const lp_knob_t *k) { return k->kind == LP_SEMITONES ? 64.0f - LP_SEMI_RANGE : 0.0f; }
+static float hi_of(const lp_knob_t *k)
+{
+    return k->kind == LP_SWITCH ? 1.0f : k->kind == LP_SEMITONES ? 64.0f + LP_SEMI_RANGE
+         : k->kind == LP_NAMES ? (float)(lp_names_count(k->name) - 1) : 127.0f;
+}
+/* its value in set 0 (its default), 1 (its lowest), 2 (its highest) */
+static float at(const lp_knob_t *k, int set) { return set == 0 ? (float)k->def : set == 1 ? lo_of(k) : hi_of(k); }
+/* each knob's kind one of loomplug.h's, a names knob with names, a default in its range */
+static int knobs_ok(const lp_knob_t *row, int n, const char *page)
+{
+    int ok = 1;
+    for (int k = 0; k < n; k++) {
+        const lp_knob_t *a = &row[k];
+        if (!a->name)
+            continue;
+        if (a->kind > LP_SEMITONES || (a->kind == LP_NAMES && lp_names_count(a->name) < 1) ||
+            (float)a->def < lo_of(a) || (float)a->def > hi_of(a)) {
+            printf("%s knob %d (%s): its kind or default is wrong (a names knob needs names; its default a name's "
+                   "index, a semitones one's 64 +- %d)\n", page, k + 1, a->name, LP_SEMI_RANGE);
+            ok = 0;
+        }
+    }
+    return ok;
+}
+
 int main(int argc, char **argv)
 {
     static const int NOTE[] = {24, 36, 48, 60, 72, 84, 96};
@@ -14,7 +42,8 @@ int main(int argc, char **argv)
     FILE *out = argc > 1 ? fopen(argv[1], "wb") : 0;
     const lp_desc_t *d = &LP_SYMBOL;
     float peak = 0.0f;
-    int bad = 0;
+    int bad = !knobs_ok(d->knob, 4, "engine page") | !knobs_ok(d->xknob, 4, "second page") |
+              !knobs_ok(d->yknob, 4, "third page") | !knobs_ok(d->opt, 4, "option");
     for (int set = 0; set < 3; set++)
         for (unsigned n = 0; n < sizeof NOTE / sizeof NOTE[0]; n++) {
             uint32_t rng = 1u + n;
@@ -25,11 +54,10 @@ int main(int argc, char **argv)
             memset(scratch, 0, sizeof scratch);
             scratch[0] = 1.0f;
             for (int k = 0; k < 4; k++) {
-                const float top = d->opt[k].kind == LP_SWITCH ? 1.0f : 127.0f;
-                v.knob[k] = set == 0 ? (float)d->knob[k].def / 127.0f : set == 1 ? 0.0f : 1.0f;
-                v.xknob[k] = set == 0 ? (float)d->xknob[k].def : set == 1 ? 0.0f : 127.0f;
-                v.yknob[k] = set == 0 ? (float)d->yknob[k].def : set == 1 ? 0.0f : 127.0f;
-                v.opt[k] = set == 0 ? (float)d->opt[k].def : set == 1 ? 0.0f : top;
+                v.knob[k] = at(&d->knob[k], set) / 127.0f;
+                v.xknob[k] = at(&d->xknob[k], set);
+                v.yknob[k] = at(&d->yknob[k], set);
+                v.opt[k] = at(&d->opt[k], set);
             }
             for (int b = 0; b < (int)LP_SR / LP_SUB; b++) {
                 int alive;

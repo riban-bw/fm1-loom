@@ -55,6 +55,9 @@
 #define LP_SYMBOL clav_plugin
 #include "../../plugins/clav/clav.c"
 #undef LP_SYMBOL
+#define LP_SYMBOL echo_plugin                  /* (another, with a names knob) */
+#include "../../plugins/echo/echo.c"
+#undef LP_SYMBOL
 #define LP_SYMBOL verb_plugin                  /* an added effect (plugins/verb) */
 #include "../../plugins/verb/verb.c"
 #define slot_room(s, t, q) (!synth_slot_wait(s, (t) * 2 + (q)))   /* track t's slot q has its memory */
@@ -3349,7 +3352,8 @@ static void grand_tests(void)
             char nb[TXT_MAX];
             float off, on;
             check("plugin pages: tonewheel's third page and its percussion switch, named, their ranges",
-                  !strcmp(txt(TXT(y->name), nb), "1'") && y->hi == 127 && c->def == 64 && c->kind == PK_PCT &&
+                  !strcmp(txt(TXT(y->name), nb), "1'") && y->hi == 8 && y->kind == PK_NAMES &&
+                  !strcmp(nm_at(y->names, 8), "8") && c->def == 64 && c->kind == PK_PCT &&
                   !strcmp(txt(TXT(o->name), nb), "percussion") && o->hi == 1 && o->kind == PK_SWITCH &&
                   tp_info(TP_KSUB, tw)->hi == 0 && !strcmp(synth_plugin_name(tw, 18), "Top") &&
                   tp_info(TP_KSYNC, EG_KNIT) != y);
@@ -3410,6 +3414,10 @@ static void grand_tests(void)
             synth_plugin_bind(s);
             check("plugin ids: a sound follows its plugin to another engine number", ok2 && s[TP_ENGINE] == EG_PLUG0 + 3 &&
                   s[TP_ROPS] == 1 && s[TP_E1] == 100 && tp_lpid(s) == ID[1] && synth_plugin_mine(s));
+            for (int j = 4; j < LP_ENGINES; j++) {       /* (every place taken: the others too) */
+                synth_plugin_set(EG_PLUG0 + j, &vz_plugin);
+                synth_plugin_id_set(EG_PLUG0 + j, 0x0444000u + (uint32_t)j);
+            }
             tp_lpid_set(s, GONE);
             s[TP_ENGINE] = EG_PLUG0 + 1;
             s[TP_ROPS] = 77;
@@ -3427,6 +3435,10 @@ static void grand_tests(void)
             synth_plugin_bind(s);
             check("plugin ids: not installed, a place free: there (as a missing engine)", s[TP_ENGINE] == EG_PLUG0 + 2 &&
                   tp_lpid(s) == GONE && synth_plugin_mine(s) && synth_plugin_bound(EG_PLUG0 + 3, ID[0]) == EG_PLUG0);
+            for (int j = 4; j < LP_ENGINES; j++) {
+                synth_plugin_set(EG_PLUG0 + j, 0);
+                synth_plugin_id_set(EG_PLUG0 + j, 0u);
+            }
             synth_plugin_set(EG_PLUG0 + 2, &pipes_plugin);
             sound_default(s, EG_KNIT);
             s[TP_ENGINE] = EG_PLUG0;
@@ -3466,6 +3478,22 @@ static void grand_tests(void)
                 ok2 &= finite && held > 0.0f && chord == 3 && synth_voices_used(S) == used0;
             }
             check("added plugins: trio, duo, tines, reeds and clav play a chord and free their voices", ok2);
+            {   /* named values (loomplug.h LP_NAMES, LP_SEMITONES): trio's wave by name, its interval in semitones */
+                const int tr = EG_PLUG0 + 1;
+                const tp_info_t *w, *iv;
+                char num[24], unit[8], n2[24], u2[8], n3[24], u3[8];
+                synth_plugin_set(tr, &trio_plugin);
+                w = tp_info(TP_E1, tr);
+                iv = tp_info(TP_E3, tr);
+                tp_text(TP_E1, 2, tr, num, unit);
+                tp_text(TP_E3, 64 + 7, tr, n2, u2);
+                tp_text(TP_E3, 64 - 12, tr, n3, u3);
+                printf("    trio: wave 2 \"%s\", interval \"%s %s\" and \"%s %s\"\n", num, n2, u2, n3, u3);
+                check("named values: a plugin's names knob by name, its semitones knob in semitones, their ranges",
+                      w->kind == PK_NAMES && w->lo == 0 && w->hi == 5 && w->def == 2 && !strcmp(num, "saw") &&
+                      !strcmp(nm_at(w->names, 5), "narrow") && iv->kind == PK_BIPST && iv->lo == 40 &&
+                      iv->hi == 88 && iv->def == 64 && !strcmp(n2, "+7") && !strcmp(u2, "st") && !strcmp(n3, "-12"));
+            }
         }
         for (int j = 0; j < 3; j++)
             synth_plugin_set(EG_PLUG0 + 1 + j, 0);
@@ -3557,13 +3585,28 @@ static void fx_plugin_tests(void)
           efx_kind(EF_PLUG0, 1) == EK_PCT && efx_mix_def(EF_PLUG0) == 40 && efx_mix_def(EF_REVERB) < 0);
     check("effect plugins: its description, its own", efx_lp_text(0, 4) && !strcmp(efx_lp_text(0, 4), verb_plugin.about) &&
           !efx_lp_text(1, 4));
+    {   /* an added effect's names knob (loomplug.h LP_NAMES): echo's time, by name, its range its names' */
+        static uint8_t p[NTP];
+        const int k1 = TP_SLOT[0][SL_K1];
+        const tp_info_t *i;
+        char num[24], unit[8];
+        efx_lp_set(1, &echo_plugin, 0x0123456);
+        memcpy(p, par[1], NTP);
+        p[TP_SLOT[0][SL_EF]] = (EF_PLUG0 + 1);
+        i = tp_info_par(k1, p);
+        tp_text_par(k1, 4, p, num, unit);
+        printf("    echo: time 4 \"%s\"\n", num);
+        check("named values: an added effect's names knob by name, its range its names'", i->kind == PK_NAMES &&
+              i->hi == 7 && i->def == 3 && efx_kind((EF_PLUG0 + 1), 0) == EK_LIST && !strcmp(num, "1/8D"));
+        efx_lp_set(1, 0, 0);
+    }
     {
         int after = -1, i;
         for (i = 0; i < NEF && efx_order(i) != EF_PLUG0; i++)
             ;
         after = i > 0 ? efx_order(i - 1) : -1;
         check("effect plugins: listed in its group (space), after the firmware's own", efx_group(EF_PLUG0) == EFG_SPACE &&
-              after == EF_REVERB && !strcmp(nm_at(EF_N, EF_PLUG1), "added 2"));
+              after == EF_REVERB && !strcmp(nm_at(EF_N, (EF_PLUG0 + 1)), "added 2"));
     }
     reset();                                     /* (another plugin's id in its extras: dry) */
     slot_set(0, 1, EF_PLUG0);
@@ -3593,10 +3636,10 @@ static void fx_plugin_tests(void)
     for (int j = 0; j < 4; j++)
         x[j] = (uint8_t)(ID >> (7 * j) & 127);
     efx_bind(&ef, x);
-    check("effect plugins: a slot found its plugin at its place here (efx_bind)", ef == EF_PLUG2 &&
-          efx_lp_mine(EF_PLUG2, x));
+    check("effect plugins: a slot found its plugin at its place here (efx_bind)", ef == (EF_PLUG0 + 2) &&
+          efx_lp_mine((EF_PLUG0 + 2), x));
     x[0] ^= 1;
-    ef = EF_PLUG2;
+    ef = (EF_PLUG0 + 2);
     efx_bind(&ef, x);
     check("effect plugins: one not installed goes to a free place (silent, its values kept)", ef == EF_PLUG0 &&
           !efx_lp_mine(ef, x));
@@ -4026,7 +4069,8 @@ int main(void)
     tp_text(TP_PORTA, 50, 0, num, unit);
     check("portamento shows 0..127", !strcmp(num, "50") && !unit[0]);
 
-    check("some presets, at most 255 (a byte picks one)", NPRESETS > 0 && NPRESETS <= 255);
+    check("some presets, fewer than 16384 (with the 64 user presets: a SysEx SOUND's two 7-bit bytes)",
+          NPRESETS > 0 && NPRESETS + 64 < 16384);
     {   /* names: lower case words, at most 11 characters, each its own; stack's first is a bass */
         int ok = 1, j;
         for (k = 0; k < NPRESETS && ok; k++) {      /* (the factory's and grand's: an empty plugin slot is none) */

@@ -33,9 +33,10 @@ NAMES(EFX_WORD, NW, "-", "amount", "tone", "distort", "filter", "level", "bias",
 #define XS(a, b, c, d) W_##a, W_##b, W_##c, W_##d}
 NAMES(EF_N, NEF, "off", "drive", "rat", "fold", "crush", "ring", "tilt", "tape", "sampler", "lofi",
                  "tremolo", "phaser", "univibe", "chorus", "juno", "autowah", "delay", "rumble",
-                 "reverb", "gate", "added 1", "added 2", "added 3", "added 4");   /* (the added ones' own names: pages.c
+                 "reverb", "gate", "added 1", "added 2", "added 3", "added 4", "added 5", "added 6", "added 7", "added 8",
+                 "added 9", "added 10", "added 11", "added 12", "added 13", "added 14", "added 15", "added 16");   /* (the added ones' own names: pages.c
                                                                                   * nm_at, when installed) */
-const efx_info_t EFX[NEF] = {
+const efx_info_t EFX[NEF_ROWS] = {
     {EFG_NONE, 0, KN(NONE, NONE, NONE), XS(NONE, NONE, NONE, NONE), {0, 0, 0}, {EK_NN, EK_NN, EK_NN}, {0, 0, 0, 0}},
     {EFG_DIRT, 0, KN(AMOUNT, TONE, NONE), XS(NONE, NONE, NONE, NONE), {64, 64, 0}, {EK_PCT, EK_BIP, EK_NN},
      {0, 0, 0, 0}},
@@ -78,14 +79,14 @@ const efx_info_t EFX[NEF] = {
      {EK_LIST, EK_DIV, EK_PCT}, {0, 19, 0, 0}},   /* (trance, 1/16, 90 % open; 1 ms) */
 #define EFX_LP {EFG_SPACE, 0, KN(NONE, NONE, NONE), XS(NONE, NONE, NONE, NONE), {64, 64, 64}, {EK_NN, EK_NN, EK_NN}, \
      {0, 0, 0, 0}}                             /* (the added effects': their plugins' own, efx_def and the rest) */
-    EFX_LP, EFX_LP, EFX_LP, EFX_LP,
+    EFX_LP,                                   /* (one row for every added place: EFX_ROW) */
 #undef EFX_LP
 };
 #undef KN
 #undef XS
-const uint8_t EFX_PLUG[NEF] = {NPLUG, PL_DIRT, PL_DIRT, PL_DIRT, PL_DIRT, PL_DIRT, PL_DIRT, PL_DIRT, PL_DIRT, PL_DIRT,
+const uint8_t EFX_PLUG[NEF_ROWS] = {NPLUG, PL_DIRT, PL_DIRT, PL_DIRT, PL_DIRT, PL_DIRT, PL_DIRT, PL_DIRT, PL_DIRT, PL_DIRT,
                                PL_MOTION, PL_MOTION, PL_MOTION, PL_MOTION, PL_MOTION, PL_MOTION, PL_DELAY, PL_REVERB,
-                               PL_REVERB, PL_MOTION, NPLUG, NPLUG, NPLUG, NPLUG};   /* (off; drive .. lofi; tremolo ..
+                               PL_REVERB, PL_MOTION, NPLUG};   /* (off; drive .. lofi; tremolo ..
                                                          * autowah; delay; rumble, reverb; gate; the added ones: their
                                                          * places, efx_lp) */
 
@@ -96,17 +97,27 @@ const uint8_t EFX_PLUG[NEF] = {NPLUG, PL_DIRT, PL_DIRT, PL_DIRT, PL_DIRT, PL_DIR
 #define EFX_SPARE
 #endif
 static const lp_fx_desc_t *volatile efx_lpd[LP_EFFECTS] EFX_SPARE;
-static uint32_t efx_lpid[LP_EFFECTS] EFX_SPARE;
+#if defined(LOOM_PLUGINS) && LOOM_PLUGINS && !defined(PLAT_HOST)
+uint32_t plug_place_word(int place, uint32_t at);   /* plugins.c: (on the FM-1 its id is its header's in the flash) */
+#define EFX_LPID(p) plug_place_word(LP_ENGINES + (int)(p), __builtin_offsetof(lp_hdr_t, id))
+#else
+static uint32_t efx_lpid[LP_EFFECTS];
+#define EFX_LPID(p) efx_lpid[p]
+#endif
 static inline unsigned lp_place(int ef) { return (unsigned)(ef - EF_PLUG0); }   /* (>= LP_EFFECTS: not an added one) */
 void efx_lp_set(int p, const lp_fx_desc_t *d, uint32_t id)
 {
     if ((unsigned)p < LP_EFFECTS) {
         efx_lpd[p] = d;
+#if defined(LOOM_PLUGINS) && LOOM_PLUGINS && !defined(PLAT_HOST)
+        (void)id;
+#else
         efx_lpid[p] = d ? id : 0u;
+#endif
     }
 }
 const lp_fx_desc_t *efx_lp(int ef) { return lp_place(ef) < LP_EFFECTS ? efx_lpd[lp_place(ef)] : 0; }
-uint32_t efx_lp_id(int ef) { return efx_lp(ef) ? efx_lpid[lp_place(ef)] : 0u; }
+uint32_t efx_lp_id(int ef) { return efx_lp(ef) ? EFX_LPID(lp_place(ef)) : 0u; }
 static uint32_t x_id(const uint8_t *x)           /* (the extras: an id's 7-bit groups, the lowest first, as synth.h's) */
 {
     return (x[0] & 127u) | (x[1] & 127u) << 7 | (x[2] & 127u) << 14 | (uint32_t)(x[3] & 127u) << 21;
@@ -124,7 +135,7 @@ void efx_bind(uint8_t *ef, uint8_t *x)
     if (at >= LP_EFFECTS)
         return;
     for (unsigned i = 0; i < LP_EFFECTS; i++)    /* (its plugin's place) */
-        if (efx_lpd[i] && efx_lpid[i] == id) {
+        if (efx_lpd[i] && EFX_LPID(i) == id) {
             *ef = (uint8_t)(EF_PLUG0 + (int)i);
             return;
         }
@@ -141,9 +152,8 @@ const char *efx_lp_text(int p, int k)
            !d->about[LP_FX_ABOUT_LEN - 1] ? d->about : 0;
 }
 #if __has_include("names_at.h")
-#define FX_NAME(p, k) TXT_AT(NM_FX0 + 4u * (unsigned)(p) + (unsigned)(k))   /* (pages.c txt: efx_lp_text) */
-_Static_assert((uint16_t)(NM_FX0 + 4u * LP_EFFECTS - 1u) == NM_FX0 + 4u * LP_EFFECTS - 1u,
-               "the added effects' names in a name's 16 bits");
+#define FX_NAME(p, k) TXT_AT(NM_FX0 + 4u * (unsigned)synth_lend(1, p) + (unsigned)(k))   /* (pages.c txt: efx_lp_text,
+                                                  * the block lent to its place) */
 #else
 #define FX_NAME(p, k) efx_lp_text(p, k)
 #endif
@@ -152,14 +162,15 @@ int efx_group(int ef)
     const lp_fx_desc_t *d = efx_lp(ef);
     if ((unsigned)ef >= NEF)
         return EFG_NONE;
-    return !d ? EFX[ef].group : d->group >= LP_DIRT && d->group <= LP_SPACE ? d->group : EFG_SPACE;
+    return !d ? EFX[EFX_ROW(ef)].group : d->group >= LP_DIRT && d->group <= LP_SPACE ? d->group : EFG_SPACE;
 }
 int efx_kind(int ef, int k)
 {
     const lp_fx_desc_t *d = efx_lp(ef);
     if ((unsigned)ef >= NEF || (unsigned)k >= 3u)
         return EK_NN;
-    return !d ? EFX[ef].kind[k] : d->knob[k].kind == LP_PERCENT ? EK_PCT : d->knob[k].kind == LP_BIPOLAR ? EK_BIP : EK_NN;
+    return !d ? EFX[EFX_ROW(ef)].kind[k] : d->knob[k].kind == LP_PERCENT ? EK_PCT : d->knob[k].kind == LP_BIPOLAR ? EK_BIP
+         : d->knob[k].kind == LP_NAMES ? EK_LIST : d->knob[k].kind == LP_SEMITONES ? EK_BIP : EK_NN;
 }
 int efx_def(int ef, int k)
 {
@@ -168,7 +179,7 @@ int efx_def(int ef, int k)
         return 0;
     if (d)
         return k < 3 ? d->knob[k].def & 127 : (int)(efx_lp_id(ef) >> (7 * (k - 3)) & 127u);
-    return k < 3 ? EFX[ef].def[k] : EFX[ef].xdef[k - 3];
+    return k < 3 ? EFX[EFX_ROW(ef)].def[k] : EFX[EFX_ROW(ef)].xdef[k - 3];
 }
 __attribute__((noinline)) int efx_lp_blocks(int ef)   /* (out of line: efx_need is in RAM) */
 {
@@ -184,13 +195,13 @@ __attribute__((noinline)) int efx_here(int ef)
 {
     if (lp_place(ef) < LP_EFFECTS)
         return efx_lpd[lp_place(ef)] != 0;
-    return (unsigned)ef < NEF && (EFX_PLUG[ef] >= NPLUG || plug_has(EFX_PLUG[ef]));
+    return (unsigned)ef < NEF_OWN && (EFX_PLUG[ef] >= NPLUG || plug_has(EFX_PLUG[ef]));
 }
 int efx_order(int i)
 {
     int n = 0;
     for (int j = 0; j < NEF_OWN; j++) {
-        const int ef = EFX_ORDER[j], g = EFX[ef].group;
+        const int ef = EFX_ORDER[j], g = EFX[EFX_ROW(ef)].group;
         if (n++ == i)
             return ef;
         if (j + 1 < NEF_OWN && EFX[EFX_ORDER[j + 1]].group == g)
@@ -209,7 +220,7 @@ const uint8_t EFX_ORDER[NEF_OWN] = {EF_OFF, EF_DRIVE, EF_RAT, EF_FOLD, EF_CRUSH,
                                 EF_RUMBLE, EF_REVERB};
 const char *efx_knob_name(int ef, int k)
 {
-    int w = ef >= 0 && ef < NEF && k >= 0 && k < 7 ? EFX[ef].word[k] : W_NONE;
+    int w = ef >= 0 && ef < NEF && k >= 0 && k < 7 ? EFX[EFX_ROW(ef)].word[k] : W_NONE;
     if (lp_place(ef) < LP_EFFECTS)                /* (an added one's: its knobs' names, no extras; "-" none) */
         return k >= 3 ? 0 : efx_lp_text((int)lp_place(ef), k + 1) ? FX_NAME(lp_place(ef), k + 1) : nm_at(EFX_WORD, W_NONE);
     return k >= 3 && w == W_NONE ? 0 : nm_at(EFX_WORD, w);
@@ -3083,7 +3094,7 @@ static __attribute__((noinline)) void slot_moving(efx_slot_t *sl, float bpm, con
     const int up = ef == EF_CHORUS || ef == EF_LOFI || ef == EF_JUNO || ef == EF_DELAY || ef == EF_REVERB;   /* (their
                                                   * own mix made up: mix_up) */
     for (int c = 0; c < 3; c++)                  /* (a list's knob at once: juno's mode glides its own way) */
-        if (EFX[ef].kind[c] == EK_LIST)
+        if (EFX[EFX_ROW(ef)].kind[c] == EK_LIST)
             sl->g[c] = sl->k[c];
     if (efx_is_char(ef)) {
         float *x = sl->u.ch.x, *z = sl->u.ch.z, t[8], a, tn;
@@ -3119,7 +3130,7 @@ static __attribute__((noinline)) void slot_moving(efx_slot_t *sl, float bpm, con
         float dl[32], dr[32], m1, w, dw;
         for (int c = 0; !dip && c < 3; c++)     /* (a dip: to dry at its old values, the knobs held; a delay growing
                                                   * would glide its time toward a halved one) */
-            if (EFX[ef].kind[c] != EK_LIST)
+            if (EFX[EFX_ROW(ef)].kind[c] != EK_LIST)
                 sl->g[c] = glide_to(sl->g[c], sl->k[c], f);
         m1 = dip ? m0 * (float)((dip - 1) * (int)n + (int)(n - j - m)) / (float)((dip - 1) * (int)n + (int)(n - j))
                  : glide_to(m0, (float)sl->mix, f);   /* (a dip: to dry over fo blocks, this one's share) */

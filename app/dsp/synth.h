@@ -52,7 +52,7 @@
  * velocity ACID_ACCENT or more is accented; a note that starts while the last one is still held slides to it, and so
  * does a note with a glide (a step's glide trick, the arp's glide) after a short one: on the same pitch, a tie. */
 enum { EG_KNIT, EG_RAYON, EG_JACQUARD, EG_BELLOWS, EG_CANE, EG_VOILE, EG_SAMPLE, EG_SLICE, EG_DRUMLINE, EG_MIDI,
-       EG_ACID, EG_TULLE, EG_LACE, EG_TARTAN, EG_MULTI, EG_PLUG0, NENGINE = EG_PLUG0 + 4 };                           /* (saved by number: PROJ_FORMAT 10 renumbered them; a new one
+       EG_ACID, EG_TULLE, EG_LACE, EG_TARTAN, EG_MULTI, EG_PLUG0, NENGINE = EG_PLUG0 + 16 };                           /* (saved by number: PROJ_FORMAT 10 renumbered them; a new one
                                                       * goes last) */
 /* EG_MULTI (the card build, 2026-12-08): a multisample, an SFZ file on the card (app/lmulti.c, app/sfz.c). E1 the
  * instrument (the project's MS_NINST, 1.., 0 none: its file's name; the knob goes through the card's .sfz files), E2
@@ -107,7 +107,7 @@ const char *ms_inst_name(int v);                     /* instrument v's name (app
 #define NLACE 9
 #define LC_MODES 12
 enum { LX_MALLET, LX_NOISE, LX_BOW, NLX };
-/* EG_PLUG0 .. EG_PLUG0 + 3: the added plugins' engines (loomplug.h LP_ID_FIRST on, PLUGINS.md), each one a .lplug
+/* EG_PLUG0 .. NENGINE - 1: the added plugins' engines (loomplug.h LP_ID_FIRST on, PLUGINS.md), each one a .lplug
  * found in the flash (plugins.c plug_boot); none is built in. Their voices play from the voice slots (synth.c sl_plan):
  * each its own pool when the installed engines leave room, else lace's or cane's, shared */
 /* EG_TARTAN (2026-11-23): Chordism (schwung-chordism, the user's, MIT) as an engine: each note a chord of four
@@ -756,10 +756,14 @@ extern volatile uint16_t synth_peak[NTRK];                     /* per track mete
  * first core's voices, [1] the second core's; [.][NENGINE] every voice's control-rate work (voice_chunk) */
 extern uint32_t (*synth_clock)(void);
 #if FM1B_SD
-#define SY_NPROF (NENGINE + 1)                       /* synth_prof's slots: each engine's, then the chunks' (SY_NPROF - 1) */
+#define SY_NPROF (EG_PLUG0 + 2)                      /* synth_prof's slots: each engine's, the added ones' together, then
+                                                      * the chunks' */
+#define SY_PROF_CHUNK (EG_PLUG0 + 1)
 #else
-#define SY_NPROF NENGINE                             /* (the standard build: multi never plays, its slot the chunks') */
+#define SY_NPROF (EG_PLUG0 + 1)                      /* (the standard build: multi never plays, its slot the chunks') */
+#define SY_PROF_CHUNK EG_MULTI
 #endif
+#define SY_PROF_OF(e) ((e) < EG_PLUG0 ? (e) : (e) < NENGINE ? EG_PLUG0 : 0)   /* an engine's slot */
 extern volatile uint32_t synth_prof[2][SY_NPROF];
 extern volatile uint32_t synth_vworst[3];
 extern volatile uint32_t synth_vblk[NVOICE];

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { Link, HDR } from "../../app/web/samples/loom_samples.js";
 import { readPack, pluginInfo, installPlugin, removePlugin, readPlug, addedInfo, addPlugin, removeAdded, relocate,
-  marked } from "../../app/web/plugins/plugins.js";
+  marked, EFFECTS } from "../../app/web/plugins/plugins.js";
 
 const [exe, packFile, plugFile] = process.argv.slice(2);
 const dev = spawn(exe, [], { stdio: ["pipe", "pipe", "inherit"] });
@@ -66,7 +66,7 @@ x = await addedInfo(link);
 assert.equal(x.plugs.length, 1, "the same id: replaced");
 assert.deepEqual([x.plugs[0].running, x.plugs[0].engine], [true, 15], "the engine it would like");
 await assert.rejects(addPlugin(link, { ...plug, abi: ABI + 1 }), /interface/);
-{ // effects: counted apart from the engines, four at most, placed at the effect places (kind 3)
+{ // effects: counted apart from the engines, EFFECTS at most, placed at the effect places (kind 3)
   const FX = Number(/#define LP_FX (0x[0-9A-Fa-f]+)u/.exec(readFileSync(new URL("../../app/dsp/loomplug.h", import.meta.url), "utf8"))[1]);
   const fx = (k) => {   // (grand's image made an effect: its descriptor's kind, the header's id; the firmware reads both)
     const image = Uint8Array.from(plug.image), v = new DataView(image.buffer);
@@ -76,11 +76,12 @@ await assert.rejects(addPlugin(link, { ...plug, abi: ABI + 1 }), /interface/);
     return { ...plug, image, kind: "effect", id: 0x1000 + k, engine: 0, name: `fx${k}` };
   };
   for (const p of pack.plugs) await removePlugin(link, p);   // (room for them: the test's area is small)
-  for (let k = 0; k < 4; k++) await addPlugin(link, fx(k));
-  await assert.rejects(addPlugin(link, fx(4)), /4 added effects at most/);
+  for (let k = 0; k < EFFECTS; k++) await addPlugin(link, fx(k));
+  await assert.rejects(addPlugin(link, fx(EFFECTS)), new RegExp(`${EFFECTS} added effects at most`));
   await restart();
   x = await addedInfo(link);
-  assert.deepEqual(x.plugs.filter((p) => p.kind === "effect").map((p) => p.name).sort(), ["fx0", "fx1", "fx2", "fx3"]);
+  assert.deepEqual(x.plugs.filter((p) => p.kind === "effect").map((p) => p.name).sort(),
+    Array.from({ length: EFFECTS }, (_, k) => `fx${k}`).sort());
   assert.equal(x.plugs.filter((p) => p.kind === "engine").length, 1, "the engine beside them");
   for (const p of x.plugs.filter((q) => q.kind === "effect")) await removeAdded(link, p);
   x = await addedInfo(link);

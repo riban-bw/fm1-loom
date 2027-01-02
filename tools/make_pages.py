@@ -461,20 +461,13 @@ def main(pkg, version, out, card=None):
                      ("LICENSE", conf.get("licence", "MPL-2.0")), ("CREDITS", " " + credits if credits else "")):
         page = page.replace("{{" + key + "}}", val)
     # what's new: this version's notes under the installer, a line at its top; every version's on changes/
-    try:
-        rel = changelog.releases(REPO)
-    except SystemExit:
-        print("Warning: GitHub releases unavailable; omitting changelog.")
-        rel = []
-
+    rel = changelog.releases(REPO)
     intro, stock = '<p data-t="intro">', '<h2 data-t="stockh">'
     for mark in (intro, stock):
         if page.count(mark) != 1:
             raise SystemExit(f"base/web/installer.html must contain {mark} once")
-    if rel:
-        page = page.replace(intro, changelog.line(rel, version) + "\n  " + intro)
-        page = page.replace(stock, changelog.latest(rel, version, REPO) + "\n  " + stock)
-
+    page = page.replace(intro, changelog.line(rel, version) + "\n  " + intro)
+    page = page.replace(stock, changelog.latest(rel, version, REPO) + "\n  " + stock)
     # since 0.7 the breaks are a pack for the user bank: say so where the firmware is installed
     warn = '<p data-t="warn">'
     if page.count(warn) != 1:
@@ -585,27 +578,10 @@ def main(pkg, version, out, card=None):
     # the screen reader's words files (fm1-reader): every one ever made, for the devices that point at them
     shutil.copytree(SRC / "app" / "web" / "words", out / "words")
     (out / "changes").mkdir()
-    if rel:
-        (out / "changes" / "index.html").write_text(
-            changelog.page(rel, REPO, CHANGES_STYLE), encoding="utf-8")
-    else:
-        (out / "changes" / "index.html").write_text(
-            """<!doctype html>
-            <html>
-            <head>
-                <meta charset="utf-8">
-                <title>What's new</title>
-            </head>
-            <body>
-                <main>
-                    <h1>What's new</h1>
-                    <p>Release notes unavailable.</p>
-                </main>
-            </body>
-            </html>""",
-            encoding="utf-8")
+    (out / "changes" / "index.html").write_text(changelog.page(rel, REPO, CHANGES_STYLE), encoding="utf-8")
     pages = [("index.html", ""), ("manual/index.html", "manual/"), ("install/index.html", "install/"),
              ("backup/index.html", "backup/"), ("samples/index.html", "samples/"),
+             ("plugins/index.html", "plugins/"), ("presets/index.html", "presets/"),
              ("export/index.html", "export/"), ("emu/index.html", "emu/"), ("changes/index.html", "changes/")]
     if card:
         pages += [("install/card/index.html", "install/card/"), ("samples/card/index.html", "samples/card/")]

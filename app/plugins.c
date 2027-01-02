@@ -42,7 +42,7 @@ static const uint8_t *const PLUG_SLOT[NPLUG][2] = {PLUG_LIST(PLUG_ROW)};
 #define LP_SIZE (PLAT_XDATA0_HI - PLAT_XDATA0_LO)
 #define LP_NSEC (LP_SIZE / LP_SECTOR)
 #define LP_NU (LP_SIZE / LP_ALIGN)          /* the area's units */
-#define LP_PLACES (LP_ENGINES + LP_EFFECTS)   /* the added plugins' places: the engines' (15..18), the effects' (dsp/efx.h
+#define LP_PLACES (LP_ENGINES + LP_EFFECTS)   /* the added plugins' places: the engines' (15..30), the effects' (dsp/efx.h
                                              * EF_PLUG0..) */
 #define LP_LIST LP_PLACES                   /* the added plugins that are there, listed at most (one an id, each given
                                              * a place: the installers remove its old one first, and refuse more) */
@@ -55,7 +55,8 @@ static const uint8_t *const PLUG_SLOT[NPLUG][2] = {PLUG_LIST(PLUG_ROW)};
 #else
 #define LP_SPARE __attribute__((section(".spare")))
 #endif
-static struct { uint32_t len; uint16_t u; } lp_list[LP_LIST] LP_SPARE;   /* the live added plugins (lp_map) */
+static uint16_t lp_list[LP_LIST] LP_SPARE;            /* the live added plugins' units (lp_map; their lengths:
+                                                        * their headers', lp_len) */
 static int16_t lp_at[LP_PLACES] LP_SPARE;              /* each place's plugin (an added engine's, then an added
                                                         * effect's), since the start (its area unit; -1 none) */
 static uint16_t lp_valid LP_SPARE;                     /* bit k: the build's plugin k is whole there */
@@ -81,6 +82,42 @@ static int lp_flip(uint32_t off)            /* the state word at area offset off
 {
     const uint32_t st = rd32(off), nx = st & (st - 1u);
     return st && sb_data_write(LP_LO + off, (const uint8_t *)&nx, 4) ? 3 : st ? 0 : 6;
+}
+/* The user's removals of the build's plugins, kept where a firmware update never writes: the area's last unit (the
+ * package's plugins end a sector or more below it, tools/plugin_build.py), so a firmware installed after puts back
+ * only what the user did not take away (plug_boot takes those away again). Its magic, then a word for each of the
+ * build's plugins by its number (dsp/plug.h PL_*, the same in every build): removed while an odd count of its bits are
+ * cleared, a bit more cleared at each change (no erase: 32 changes, then it stays as it is). The installers are told
+ * of the units before it only (LP_UNITS), and an erase of its sector writes it back */
+#define LP_REC (LP_SIZE - LP_ALIGN)
+#define LP_REC_MAGIC 0x564D524Cu                /* "LRMV" */
+#define LP_UNITS (LP_NU - 1u)                   /* the units for plugins: all but the record's */
+_Static_assert(NPLUG <= LP_ALIGN / 4u - 1u, "a word of the record for each of the build's plugins");
+static int lp_odd(uint32_t w)
+{
+    uint32_t c = 0;
+    for (uint32_t x = ~w; x; x &= x - 1u)
+        c++;
+    return (int)(c & 1u);
+}
+static int lp_rec_gone(int k)               /* the user took the build's plugin k away */
+{
+    return rd32(LP_REC) == LP_REC_MAGIC && lp_odd(rd32(LP_REC + 4u + 4u * (uint32_t)k));
+}
+static int lp_flip(uint32_t off);
+static void lp_rec_set(int k, int gone)
+{
+    if (rd32(LP_REC) != LP_REC_MAGIC) {
+        const uint32_t m = LP_REC_MAGIC;
+        const uint8_t *p = plat_data(LP_LO + LP_REC);
+        for (uint32_t i = 0; gone && i < LP_ALIGN; i++)
+            if (p[i] != 0xFFu)
+                return;                          /* (not erased there: an added plugin of before 2027-01's, kept) */
+        if (!gone || sb_data_write(LP_LO + LP_REC, (const uint8_t *)&m, 4))
+            return;
+    }
+    if (lp_odd(rd32(LP_REC + 4u + 4u * (uint32_t)k)) != gone)
+        (void)lp_flip(LP_REC + 4u + 4u * (uint32_t)k);
 }
 static uint32_t plug_lo(int k) { return PLUG_SLOT_OFF(k) - LP_LO; }   /* its slot's area offsets */
 static uint32_t plug_hi(int k) { return plug_lo(k) + PLUG_SLOT_SIZE(k); }
@@ -120,7 +157,9 @@ static uint32_t lp_check(uint32_t off, lp_hdr_t *h)
         return 0;
     return LP_HDR + h->len;
 }
-#define LP_AT(i) ((uint32_t)lp_list[i].u * LP_ALIGN)
+#define LP_AT(i) ((uint32_t)lp_list[i] * LP_ALIGN)
+static uint32_t lp_len(uint32_t i) { return LP_HDR + rd32(LP_AT(i) + __builtin_offsetof(lp_hdr_t, len)); }   /* (with its
+                                                  * header; checked whole by lp_map) */
 static uint32_t lp_units(uint32_t n) { return (n + LP_ALIGN - 1u) / LP_ALIGN; }
 /* what is in the area: the build's plugins whole there (lp_valid), the added ones that are there (lp_list) */
 static void lp_map(void)
@@ -138,8 +177,7 @@ static void lp_map(void)
                 n = lp_units(plug_hi(k) - off);
         if (!n && rd32(off) == LP_MAGIC && (n = lp_units(lp_check(off, &h))) && lp_live(h.state)) {
             if (lp_nlist < LP_LIST) {
-                lp_list[lp_nlist].u = (uint16_t)u;
-                lp_list[lp_nlist++].len = LP_HDR + h.len;
+                lp_list[lp_nlist++] = (uint16_t)u;
             }
         }
         u += n ? n : 1u;
@@ -152,7 +190,7 @@ static int lp_taken(uint32_t lo, uint32_t hi)
         if (lp_valid >> k & 1u && lp_live(plug_state(k)) && plug_lo(k) < hi && plug_hi(k) > lo)
             return 1;
     for (uint32_t i = 0; i < lp_nlist; i++)
-        if (LP_AT(i) < hi && LP_AT(i) + lp_list[i].len > lo)
+        if (LP_AT(i) < hi && LP_AT(i) + lp_len(i) > lo)
             return 1;
     return 0;
 }
@@ -160,11 +198,11 @@ static int lp_taken(uint32_t lo, uint32_t hi)
 static int lp_place_of(uint32_t i)
 {
     for (int e = 0; e < LP_PLACES; e++)
-        if (lp_at[e] == (int16_t)lp_list[i].u)
+        if (lp_at[e] == (int16_t)lp_list[i])
             return e;
     return -1;
 }
-/* what it answers to there: an engine's number (15..18), an effect's (dsp/efx.h EF_PLUG0..); 0 none */
+/* what it answers to there: an engine's number (15..30), an effect's (dsp/efx.h EF_PLUG0..); 0 none */
 static uint32_t lp_as(int e)
 {
     return e < 0 ? 0u : e < LP_ENGINES ? (uint32_t)(LP_ID_FIRST + e) : (uint32_t)(EF_PLUG0 + e - LP_ENGINES);
@@ -206,14 +244,27 @@ static void lp_places(void)
                     b = (int)i;
             if (b >= 0) {
                 placed |= 1u << b;
-                lp_at[e] = (int16_t)lp_list[b].u;
+                lp_at[e] = (int16_t)lp_list[b];
             }
         }
+}
+/* place e's header in the flash (e: an engine's place 0.., then the effects'), and a word of it; 0 none there (synth.c
+ * and efx.c read an added plugin's id and presets here, RAM being short: loomplug.h LP_ENGINES) */
+const uint8_t *plug_place(int e)
+{
+    return (unsigned)e < LP_PLACES && lp_at[e] >= 0 ? plat_data(LP_LO + (uint32_t)lp_at[e] * LP_ALIGN) : 0;
+}
+uint32_t plug_place_word(int e, uint32_t at)
+{
+    return (unsigned)e < LP_PLACES && lp_at[e] >= 0 ? rd32((uint32_t)lp_at[e] * LP_ALIGN + at) : 0u;
 }
 static void plug_boot(void)
 {
     lp_hdr_t h;
     plat_code_window((const uint8_t *)plat_data(LP_LO) + LP_SIZE);
+    for (int k = 0; k < NPLUG; k++)              /* (put back by a firmware update, taken away by the user: away) */
+        if (lp_rec_gone(k) && plug_valid(k))
+            (void)lp_flip(plug_lo(k) + PLUG_STATE);
     synth_plugins = plug_scan();
     lp_map();
     lp_places();
@@ -247,13 +298,16 @@ static int lp_put(uint32_t off, const uint8_t *p, uint32_t n)
 {
     const uint8_t *f;
     uint32_t skip = LP_SIZE;
-    if (off > LP_SIZE || !n || n > LP_SIZE - off)
+    if (off > LP_REC || !n || n > LP_REC - off)  /* (not the record's unit) */
         return 1;
     if (lp_taken(off, off + n))
         return 4;
-    for (int k = 0; k < NPLUG; k++)
+    for (int k = 0; k < NPLUG; k++) {
         if (off >= plug_lo(k) && off < plug_hi(k))
             skip = plug_lo(k) + PLUG_STATE;
+        if (off <= plug_lo(k) && off + n > plug_lo(k))
+            lp_rec_set(k, 0);                    /* (its header written: installed, so no longer taken away) */
+    }
     f = plat_data(LP_LO + off);
     for (uint32_t i = 0; i < n; i++)
         if ((f[i] & p[i]) != p[i] && !(off + i >= skip && off + i < skip + 4u))
@@ -267,12 +321,18 @@ static int lp_erase(uint32_t s, uint32_t n)
     int rc = 0;
     if (s >= LP_NSEC || !n || n > LP_NSEC - s)
         return 1;
+    uint32_t rec[LP_ALIGN / 4u];
+    const int keep = LP_REC / LP_SECTOR >= s && LP_REC / LP_SECTOR < s + n && rd32(LP_REC) == LP_REC_MAGIC;
     lp_map();
     if (lp_taken(s * LP_SECTOR, (s + n) * LP_SECTOR))
         return 4;
+    if (keep)                                    /* (the record's sector: the record written back) */
+        memcpy(rec, plat_data(LP_LO + LP_REC), LP_ALIGN);
     for (uint32_t i = s; i < s + n && !rc; i++)
         if (plat_data_erase(LP_LO + i * LP_SECTOR))
             rc = 2;
+    if (keep && sb_data_write(LP_LO + LP_REC, (const uint8_t *)rec, LP_ALIGN))
+        rc = 2;
     lp_map();
     return rc;
 }
@@ -288,6 +348,7 @@ static int lp_remove(uint32_t off)
             synth_plugins &= ~(1u << k);             /* (taken back: it waits for a start, as one written) */
             plat_unlock(f);
             rc = lp_flip(off + PLUG_STATE);
+            lp_rec_set(k, !lp_live(plug_state(k)));  /* (kept past a firmware update) */
         }
     for (uint32_t i = 0; i < lp_nlist; i++)
         if (LP_AT(i) == off) {
@@ -310,8 +371,10 @@ static int lp_remove(uint32_t off)
 /* the engine plugins' commands (tools/loom_plugins.py, app/web/plugins/plugins.js), plugins.c:
  *   (48..51 were the build's plugins' own: the commands below do both kinds since 2027-01)
  *   the area, the build's plugins and the added ones (u: an area offset / LP_ALIGN, two groups):
- *   PL_XINFO  52                 -> LP_ABI, LP_ALIGN / 16, units (2), the area's flash offset / LP_SECTOR (2), the
- *                                   build's plugin id (5), count, count x (kind: 1 the build's, 2 an added engine, 3 an
+ *   PL_XINFO  52 [from]          -> LP_ABI, LP_ALIGN / 16, units (2), the area's flash offset / LP_SECTOR (2), the
+ *                                   build's plugin id (5), count, then the entries from from (0 without) that fit in a
+ *                                   reply (asked again from the next for the rest), each (kind: 1 the build's, 2 an
+ *                                   added engine, 3 an
  *                                   added effect; its index, or what it runs as (an engine's number, an effect's:
  *                                   dsp/efx.h EF_PLUG0..; 0 none yet); u, bytes (3), flags: 1 there, 2 running, 4
  *                                   whole; added: its id (4), name (11))
@@ -324,31 +387,35 @@ static int lp_remove(uint32_t off)
  * rc: 1 range, 2 erase, 3 write, 4 a plugin is there, 7 not erased there (erase first)
  * (numbers in groups of seven bits, the lowest first, as the others here) */
 enum { PL_XINFO = 52, PL_XERASE, PL_XWRITE, PL_XMAP = 56, PL_XREMOVE };
-static void lp_info(void)
+static void lp_info(uint32_t from)          /* the entries from from, as many as a reply holds (the rest: asked again) */
 {
     lp_map();
     rp_byte(LP_ABI);
     rp_byte(LP_ALIGN / 16u);
-    rp_num(LP_NU, 2);
+    rp_num(LP_UNITS, 2);
     rp_num(LP_LO / LP_SECTOR, 2);
     rp_num(plug_expect[2], 5);
     rp_byte(NPLUG + lp_nlist);
-    for (int k = 0; k < NPLUG; k++) {
+    for (uint32_t k = from; k < NPLUG; k++) {
         const int whole = lp_valid >> k & 1u;
+        if (rp.n + 9u > sizeof rp.b)
+            return;
         rp_byte(1);
-        rp_byte((uint32_t)k);
-        rp_num(plug_lo(k) / LP_ALIGN, 2);
+        rp_byte(k);
+        rp_num(plug_lo((int)k) / LP_ALIGN, 2);
         rp_num(PLUG_SLOT_SIZE(k), 3);
-        rp_byte((uint32_t)(whole && lp_live(plug_state(k))) | (uint32_t)plug_has(k) << 1 | (uint32_t)whole << 2);
+        rp_byte((uint32_t)(whole && lp_live(plug_state((int)k))) | (uint32_t)plug_has((int)k) << 1 | (uint32_t)whole << 2);
     }
-    for (uint32_t i = 0; i < lp_nlist; i++) {
+    for (uint32_t i = from > NPLUG ? from - NPLUG : 0u; i < lp_nlist; i++) {
         const int e = lp_place_of(i);
+        if (rp.n + 24u > sizeof rp.b)
+            return;
         const lp_hdr_t *h = (const lp_hdr_t *)(const void *)plat_data(LP_LO + LP_AT(i));   /* (on LP_ALIGN) */
         uint32_t id;
         rp_byte(lp_want(i, &id) == LP_FX ? 3u : 2u);
         rp_byte(lp_as(e));
-        rp_num(lp_list[i].u, 2);
-        rp_num(lp_list[i].len, 3);
+        rp_num(lp_list[i], 2);
+        rp_num(lp_len(i), 3);
         rp_byte(1u | (uint32_t)(e >= 0) << 1 | 4u);
         rp_num(h->id, 4);
         for (int c = 0; c < LP_NAME_LEN - 1; c++)
@@ -358,8 +425,8 @@ static void lp_info(void)
 static void lp_xmap(void)
 {
     uint32_t acc = 0, nb = 0;
-    rp_num(LP_NU, 2);
-    for (uint32_t u = 0; u < LP_NU; u++) {
+    rp_num(LP_UNITS, 2);
+    for (uint32_t u = 0; u < LP_UNITS; u++) {
         const uint8_t *p = plat_data(LP_LO + u * LP_ALIGN);
         uint32_t e = 1;
         for (uint32_t i = 0; i < LP_ALIGN && e; i++)
@@ -376,7 +443,7 @@ static void lp_xmap(void)
 static void plug_frame(uint32_t cmd, const uint8_t *a, uint32_t na)
 {
     if (cmd == PL_XINFO) {
-        lp_info();
+        lp_info(na >= 1u ? a[0] : 0u);
     } else if (cmd == PL_XMAP) {
         lp_xmap();
     } else if (cmd == PL_XERASE) {
@@ -388,7 +455,7 @@ static void plug_frame(uint32_t cmd, const uint8_t *a, uint32_t na)
         lp_map();
         rp_byte(got ? (uint32_t)lp_put(off, buf, got) : 1u);
     } else {                                 /* PL_XREMOVE */
-        const uint32_t u = na >= 2u ? rp_arg(a, 2) : LP_NU;
-        rp_byte(u < LP_NU ? (uint32_t)lp_remove(u * LP_ALIGN) : 1u);
+        const uint32_t u = na >= 2u ? rp_arg(a, 2) : LP_UNITS;
+        rp_byte(u < LP_UNITS ? (uint32_t)lp_remove(u * LP_ALIGN) : 1u);
     }
 }

@@ -141,7 +141,7 @@ ACTIONS = [
 ]
 ACTION_USB_DRIVE = 'CARD'
 
-# ABOUT[NEF] strings (pages.c draw_slot ABOUT_OFF)
+# ABOUT[NEF_ROWS] strings (pages.c draw_slot ABOUT_OFF)
 ABOUT = [
     'no effect', 'a soft saturation', 'a distortion pedal',
     'a sine wavefolder', 'fewer bits, lower sample rate', 'a ring modulator',
@@ -150,7 +150,7 @@ ABOUT = [
     'a throbbing vintage phase', 'two voices swaying apart', "the Juno's chorus",
     'a filter opened as you play', 'rhythmic echoes', 'a dark, ducking tail',
     '', 'rhythmic chopping',
-    'an added effect', 'an added effect', 'an added effect', 'an added effect',   # (EF_PLUG0..: plugins)
+    'an added effect',   # (EF_PLUG0..: every added place's, dsp/efx.h EFX_ROW)
 ]
 
 # Tier 0 (always compiled): STD + shared cold UI & screen-reader strings

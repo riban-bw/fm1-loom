@@ -130,23 +130,12 @@ The standard firmware (`./build.sh`) has its engines as plugins, which can be in
 without reflashing. MIDI and multi stay built in. The simulator, the browser emulator and the card build have every
 engine built in but the added plugins (grand), which none has.
 
-To add or remove them from a browser, open `app/build/plugins.html` (each build writes it, its plugin pack inside) in
-Chrome or Edge with the FM-1 on USB, and press Connect. It works as a file, with no server. The published site has the
-same page at `plugins/`, holding the release's pack.
-
-To flash a build of your own from the web installer as well, build the site for it and serve it locally (the installer
-fetches the package, so it needs a server; Web MIDI works on `localhost`):
-
-```
-./build.sh --release 0.46.99                      # a release build: the installer takes only those (FM-1_10XXYYZZ)
-python3 tools/make_pages.py app/build/loom-0.46.99.fwsc 0.46.99 /tmp/loom-site
-cd /tmp/loom-site && python3 -m http.server 8000 --bind 127.0.0.1
-```
-
-Then open <http://localhost:8000/install/> to flash, and <http://localhost:8000/plugins/> for the plugins.
+To add or remove them from a browser, use the site's plugins page (`plugins/`, beside the installer), which holds the
+release's plugin pack, in Chrome or Edge with the FM-1 on USB. For a build of your own, use `tools/loom_plugins.py`
+(below): its pack is `app/build/loom.plugins`.
 
 M-Flasher writes the firmware and resource region of a package but not its plugins, so after installing with it, add
-them with this page.
+them with the plugins page or `tools/loom_plugins.py`.
 
 The firmware package carries the plugins too, so flashing it installs them: by default all of them. `app/plugins.list`
 says which (one name a line), and `LOOM_PLUGIN_LIST` overrides it for one build:
@@ -176,9 +165,13 @@ Its presets (`plugins/grand/presets.py`) are in the file and appear among the pr
 - An engine that is not installed is not offered: not in the engine list, its presets and (without the drumline) the
   kits are left out, and a new project and random sounds keep to the installed ones. A saved project's track on a
   missing engine keeps its settings and is silent.
-- Flashing a firmware package sets the plugins to its list: one installed by hand and not listed is erased, one
-  uninstalled by hand and listed comes back. It rewrites the plugins' area up to the end of the firmware's plugins
-  (110.8 KB with this build's): an added plugin there (in space a removed one left) must be added again.
+- Flashing a firmware package installs the plugins on its list, except those you uninstalled by hand: the FM-1 keeps
+  a record of those (in the plugins' area's last 64 bytes, which a flash never writes) and uninstalls them again when
+  it starts. Installing one again clears its mark. One installed by hand and not listed is erased. It rewrites the
+  plugins' area up to the end of the firmware's plugins (110.8 KB with this build's): an added plugin there (in space
+  a removed one left) must be added again.
+- Up to sixteen added engines and sixteen added effects can be installed at once; the flash and the voices' RAM are
+  what limit them (PLUGINS.md, Space).
 - Uninstalling keeps a plugin's bytes (a bit in its header says it is removed), so installing it again is quick and
   needs no erase while they are there. Its space is reused when an added plugin needs it.
 - An install takes effect after the FM-1 is switched off and on. An uninstall stops the engine at once.

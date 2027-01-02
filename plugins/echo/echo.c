@@ -38,7 +38,8 @@ static int echo_run(const lp_fx_t *f, float *l, float *r, int n)
     static const float BEATS[8] = {0.125f, 0.25f, 0.375f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f};
     echo_t *s = (echo_t *)f->mem;
     const float bpm = f->bpm > 20.0f ? f->bpm : 120.0f;
-    const float want = fm_clampf(BEATS[(int)(f->knob[0] * 7.99f)] * 60.0f / bpm * (0.5f * LP_SR), 4.0f,
+    const int div = lp_index(f->knob[0]) > 7 ? 7 : lp_index(f->knob[0]);
+    const float want = fm_clampf(BEATS[div] * 60.0f / bpm * (0.5f * LP_SR), 4.0f,
                                  (float)(ECHO_LEN - 4));
     const float fb = 0.8f * f->knob[1];
     const float fc = 1200.0f * fm_exp2f(3.3f * f->knob[2]), alp = 1.0f - fm_expf(-6.2832f * fc / LP_SR);
@@ -85,7 +86,7 @@ const lp_fx_desc_t LP_SYMBOL = {
     .abi = LP_ABI,
     .kind = LP_FX,
     .name = "echo",
-    .knob = {{"time", 60, LP_PLAIN}, {"feedback", 60, LP_PERCENT}, {"tone", 70, LP_PERCENT}},
+    .knob = {{"time\0" "1/32\0" "1/16\0" "1/16D\0" "1/8\0" "1/8D\0" "1/4\0" "1/4D\0" "1/2\0", 3, LP_NAMES}, {"feedback", 60, LP_PERCENT}, {"tone", 70, LP_PERCENT}},
     .group = LP_SPACE,
     .mix = 40,
     .tail = 1,

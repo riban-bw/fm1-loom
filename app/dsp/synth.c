@@ -62,7 +62,7 @@ static const uint8_t E_GLIDE[NENGINE] = {
     0xE,                                                   /* lace: not the material */
     0x8,                                                   /* tartan: detune (the chord's steps jump) */
     0x0,                                                   /* multi */
-    0x0, 0x0, 0x0, 0x0};                                   /* added plugins: their own (e_glide) */
+    0x0};                                                  /* (the added plugins, 0 here: their own, e_glide) */
 static int e_glide(int e);                  /* E_GLIDE, or an added plugin's own */
 static inline float glide_to(float from, float to)
 {
@@ -82,7 +82,9 @@ NAMES(RL_NAME, NRL, "bass", "lead", "pad", "keys", "pluck", "bell", "stab", "str
                     "chord", "fx", "drum", "loop");
 NAMES(EG_NAME, NENGINE, "knit", "rayon", "jacquard", "bellows", "cane", "voile", "sample", "slice",
                         "kit", "midi", "acid", "tulle", "lace", "tartan", "multi",
-                        "missing", "missing", "missing", "missing");
+                        /* (the added places, EG_PLUG0 ..: their plugins' own names, pages.c nm_at) */
+                        "missing", "missing", "missing", "missing", "missing", "missing", "missing", "missing",
+                        "missing", "missing", "missing", "missing", "missing", "missing", "missing", "missing");
 NAMES(EG_KNOB, NENGINE * 4,
     "wave", "detune", "voices", "width",   "bright", "ratio", "edge", "tine",     "table", "scan", "bend", "ripple",
     "stops", "pedal", "rotor", "rate",     "model", "timbre", "color", "damp",    "model", "timbre", "color", "breath",
@@ -90,8 +92,11 @@ NAMES(EG_KNOB, NENGINE * 4,
     "cc", "cc", "cc", "cc",                      /* (midi: each knob named by its CC, tp_info_par) */
     "wave", "accent", "slide", "tune",     "sample", "position", "spray", "scan",
     "material", "bright", "damp", "position",    "chord", "spread", "rotate", "detune",
-    "instrument", "vel", "tune", "mod",     "-", "-", "-", "-", "-", "-", "-", "-",
-    "-", "-", "-", "-", "-", "-", "-", "-");
+    "instrument", "vel", "tune", "mod",     /* (multi; then the added places': their own, pages.c) */
+    "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-",
+    "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-",
+    "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-",
+    "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-");
 /* each engine's plain sound (INIT), 0..127; bellows' four are discrete 1..8, knit's voices 1..7, the Braids engines'
  * models a name each (synth.h NCANE ...) */
 static const uint8_t EG_DEF[NENGINE][4] = {{0, 20, 1, 0},  {40, 25, 0, 0}, {0, 40, 0, 0},  {3, 4, 2, 5},
@@ -492,13 +497,13 @@ static const uint8_t EG_PLUG[NENGINE] = {
  * (plugins.c plug_boot); none is built in (a test sets its own: synth_plugin_set) */
 _Static_assert(EG_PLUG0 == LP_ID_FIRST && NENGINE == LP_ID_FIRST + LP_ENGINES, "the added plugins' engine numbers");
 #if defined(LOOM_PLUGINS) && LOOM_PLUGINS && !defined(PLAT_HOST)
+/* On the FM-1 a place keeps only its description's address in RAM (4 bytes, in NOINIT's spare: LP_ENGINES of them);
+ * its id and presets are read from its header in the flash (plugins.c plug_place), which is there while it is */
+#define LP_IN_FLASH 1
 static const lp_desc_t *volatile lp_eng[LP_ENGINES] __attribute__((section(".spare")));   /* (outside the budget) */
 #else
+#define LP_IN_FLASH 0
 static const lp_desc_t *volatile lp_eng[LP_ENGINES];
-#endif
-#if defined(LOOM_PLUGINS) && LOOM_PLUGINS && !defined(PLAT_HOST)
-static uint32_t lp_idv[LP_ENGINES] __attribute__((section(".spare")));   /* (their ids: plug_boot sets them) */
-#else
 static uint32_t lp_idv[LP_ENGINES];
 #endif
 static inline const lp_desc_t *lp_of(int e) { return e >= LP_ID_FIRST && e < NENGINE ? lp_eng[e - LP_ID_FIRST] : 0; }
@@ -510,14 +515,24 @@ void synth_plugin_set(int e, const lp_desc_t *d)
 const lp_desc_t *synth_plugin(int e) { return lp_of(e); }
 void synth_plugin_id_set(int e, uint32_t id)
 {
+#if LP_IN_FLASH
+    (void)e, (void)id;                           /* (its header's: synth_plugin_id) */
+#else
     if (e >= LP_ID_FIRST && e < NENGINE)
         lp_idv[e - LP_ID_FIRST] = id;
+#endif
 }
 static inline unsigned lp_ix(int e) { return (unsigned)(e - LP_ID_FIRST); }   /* (>= LP_ENGINES: not an added one's) */
+#if LP_IN_FLASH
+uint32_t plug_place_word(int place, uint32_t at);   /* plugins.c: a word of place's header (0: none there) */
+static uint32_t lp_idv_of(unsigned x) { return plug_place_word((int)x, __builtin_offsetof(lp_hdr_t, id)); }
+#else
+static uint32_t lp_idv_of(unsigned x) { return lp_idv[x]; }
+#endif
 uint32_t synth_plugin_id(int e)
 {
     const unsigned x = lp_ix(e);
-    return x < LP_ENGINES && lp_eng[x] ? lp_idv[x] : 0u;
+    return x < LP_ENGINES && lp_eng[x] ? lp_idv_of(x) : 0u;
 }
 int synth_plugin_bound(int e, uint32_t id)
 {
@@ -529,7 +544,7 @@ int synth_plugin_bound(int e, uint32_t id)
         if (!lp_eng[i]) {
             if (f < 0 || i == x)
                 f = (int)i;
-        } else if (lp_idv[i] == id)
+        } else if (lp_idv_of(i) == id)
             return LP_ID_FIRST + (int)i;
     }
     return f >= 0 ? LP_ID_FIRST + f : e;
@@ -557,6 +572,74 @@ static const lp_knob_t *lp_row(const lp_desc_t *d, int pg)
 {
     return pg == 0 ? d->knob : pg == 1 ? d->xknob : pg == 2 ? d->yknob : d->opt;
 }
+/* the names of an added plugin's names knob (loomplug.h LP_NAMES), by code: an engine's (place x 16 + page x 4 + knob)
+ * then an effect's (LP_ENGINES x 16 + place x 3 + knob); name i ("-" past the last) */
+#define LP_LIST_FX (LP_ENGINES * 16)
+static __attribute__((noinline)) const char *lp_nth(const char *s, int i) { return lp_name_at(s, i); }   /* (once) */
+static __attribute__((noinline)) int lp_count(const char *s)
+{
+    int n = 0;
+    while (lp_nth(s, n))
+        n++;
+    return n;
+}
+static const char *lp_list_at(int code, uint32_t i)
+{
+    const lp_desc_t *d = code < LP_LIST_FX ? lp_of(LP_ID_FIRST + code / 16) : 0;
+    const char *s = d ? lp_row(d, code / 4 & 3)[code & 3].name
+                      : code < LP_LIST_FX ? 0 : efx_lp_text((code - LP_LIST_FX) / 3, (code - LP_LIST_FX) % 3 + 1);
+    s = lp_nth(s, (int)i);
+    return s ? s : "-";
+}
+#if __has_include("names_at.h")
+/* the blocks of codes (names.h NM_EXT0, NM_FX0, NAMES_LP0) lent to the added plugins shown: the engines' and the
+ * effects' apart, each given in turn to the one that asks with none (so what a code says stays right while fewer
+ * plugins than blocks are shown at once: a page shows one track's) */
+#if LP_IN_FLASH
+#define LB_SPARE __attribute__((section(".spare")))   /* (the FM-1's: outside the budget) */
+#else
+#define LB_SPARE
+#endif
+static uint8_t lb_own[NM_EXT_B + NM_FX_B] LB_SPARE;   /* its engine or place + 1; 0 none */
+static uint8_t lb_next[2] LB_SPARE;
+__attribute__((noinline)) int synth_lend(int fx, int who)
+{
+    const unsigned lo = fx ? NM_EXT_B : 0u, n = fx ? NM_FX_B : NM_EXT_B;
+    unsigned b;
+    for (b = 0; b < n; b++)
+        if (lb_own[lo + b] == who + 1)
+            return (int)b;
+    b = lb_next[fx != 0] % n;
+    lb_next[fx != 0] = (uint8_t)((b + 1u) % n);
+    lb_own[lo + b] = (uint8_t)(who + 1);
+    return (int)b;
+}
+int synth_lent(int fx, int b)
+{
+    const unsigned n = fx ? NM_FX_B : NM_EXT_B;
+    return (unsigned)b < n ? lb_own[(fx ? NM_EXT_B : 0u) + (unsigned)b] - 1 : -1;
+}
+#define LB_LIST_FX (NM_EXT_B * 16)                /* (a block's list codes: the engines', then the effects') */
+const char *synth_plugin_list(int code, uint32_t i)
+{
+    const int fx = code >= LB_LIST_FX, c = fx ? code - LB_LIST_FX : code, who = synth_lent(fx, fx ? c / 3 : c / 16);
+    if (who < 0)
+        return "-";
+    return lp_list_at(fx ? LP_LIST_FX + who * 3 + c % 3 : (who - LP_ID_FIRST) * 16 + c % 16, i);
+}
+#define LP_LIST_E(e, pg, k) ((names_t)(NAMES_LP0 + (unsigned)synth_lend(0, e) * 16u + (unsigned)((pg) * 4 + (k))))
+#define LP_LIST_F(p, k) ((names_t)(NAMES_LP0 + LB_LIST_FX + (unsigned)synth_lend(1, p) * 3u + (unsigned)(k)))
+#else
+static const char *lp_lists[LP_LIST_FX + LP_EFFECTS * 3][LP_NAMES_MAX];   /* (no pool here: the names as a table) */
+static names_t lp_list_of(int code)
+{
+    for (int i = 0; i < LP_NAMES_MAX; i++)
+        lp_lists[code][i] = lp_list_at(code, (uint32_t)i);
+    return lp_lists[code];
+}
+#define LP_LIST_E(e, pg, k) lp_list_of(((e) - LP_ID_FIRST) * 16 + (pg) * 4 + (k))
+#define LP_LIST_F(p, k) lp_list_of(LP_LIST_FX + (p) * 3 + (k))
+#endif
 const char *synth_plugin_name(int e, int k)
 {
     const lp_desc_t *d = lp_of(e);
@@ -575,7 +658,8 @@ int synth_has_engine(int e) { return e >= 0 && e < NENGINE && eg_here(e); }
  * lace's resonators, acid's 303s, the added plugins' state), one arena shared out at synth_init by what is installed
  * (sl_plan, below). A pool is a run of slots of one size; an engine plays from one pool (sl_of), and engines may share
  * one: a voice of theirs takes any slot of it no other voice holds (cn_find, cn_reserve). SP_NONE: the engine has none */
-enum { SP_CANE, SP_TULLE, SP_LACE, SP_ACID, SP_PLUG0, SP_N = SP_PLUG0 + LP_ENGINES, SP_NONE = 0xFF };
+#define SP_NPLUG 4                              /* the added plugins' own pools (the rest share lace's or cane's) */
+enum { SP_CANE, SP_TULLE, SP_LACE, SP_ACID, SP_PLUG0, SP_N = SP_PLUG0 + SP_NPLUG, SP_NONE = 0xFF };
 static uint8_t *sl_base[SP_N];
 static uint16_t sl_size[SP_N];                  /* a slot's bytes (tulle: 0, its grains are its pool's whole) */
 static uint8_t sl_n[SP_N];                      /* its slots: its engines' voices at most */
@@ -4732,9 +4816,9 @@ void synth_duck_trigger(synth_t *s, int src)
 /* the voice slots' arena: what cane, tulle, lace and acid take with all of them installed (so no RAM more than the
  * four pools it replaced), shared out by sl_plan at synth_init (plugins.c's boot has said what is installed by then).
  * Tulle and acid take theirs as they are made (tulle's grains, acid's two 303s: their sound counts on those numbers),
- * or nothing without them. Then the pools of cane, lace and each added plugin: each its own of CN_SLOTS slots when
- * that fits, else the plugins move into lace's (a state of LP_STATE_BYTES or less) or cane's (up to LP_STATE_MAX),
- * sharing them as they shared lace's before 2027-01; then what is left goes a slot at a time to each pool in turn
+ * or nothing without them. Then the pools of cane, lace and the added plugins: the first SP_NPLUG of them (by
+ * place) each its own of CN_SLOTS slots when that fits, the others (and those, when it does not) in lace's (a state of
+ * LP_STATE_BYTES or less) or cane's (up to LP_STATE_MAX), sharing them as they shared lace's before 2027-01; then what is left goes a slot at a time to each pool in turn
  * (lace, the plugins, cane: NVOICE at most), so an engine uninstalled leaves its RAM to the others' voices */
 #define SL_A(n) (((uint32_t)(n) + 7u) & ~7u)
 #define SL_ARENA (SL_A(CN_SLOTS * sizeof(cn_slot_t)) + SL_A(TL_POOL * sizeof(tl_grain_t)) + \
@@ -4751,13 +4835,19 @@ static uint32_t lp_state_of(int e)              /* an added plugin's state's byt
     const uint32_t n = !d ? 0u : d->state ? d->state : LP_STATE_BYTES;
     return n <= LP_STATE_MAX ? SL_A(n) : 0u;
 }
+static void sl_share(int j, uint8_t *home, uint32_t *sz)   /* added plugin j into lace's pool or cane's, by its state */
+{
+    const uint32_t st = lp_state_of(LP_ID_FIRST + j);
+    home[j] = st <= SL_A(sizeof(lc_slot_t)) ? SP_LACE : SP_CANE;
+    sz[home[j]] = home[j] == SP_LACE ? SL_A(sizeof(lc_slot_t)) : SL_A(sizeof(cn_slot_t));
+}
 static void sl_plan(void)
 {
     static const uint8_t ORDER[SP_N - 2] = {SP_LACE, SP_PLUG0, SP_PLUG0 + 1, SP_PLUG0 + 2, SP_PLUG0 + 3, SP_CANE};
     uint8_t *at = (uint8_t *)sl_arena;
     uint32_t room = SL_ARENA, sz[SP_N] = {0}, n[SP_N] = {0}, need = 0, grew;
     uint8_t home[LP_ENGINES];
-    int j;
+    int j, own;
     for (j = 0; j < (int)(SL_ARENA / 8u); j++)
         sl_arena[j] = 0;
     for (j = 0; j < SP_N; j++) {
@@ -4787,21 +4877,23 @@ static void sl_plan(void)
     }
     sz[SP_CANE] = eg_here(EG_CANE) ? SL_A(sizeof(cn_slot_t)) : 0u;
     sz[SP_LACE] = eg_here(EG_LACE) ? SL_A(sizeof(lc_slot_t)) : 0u;
-    for (j = 0; j < LP_ENGINES; j++) {
-        sz[SP_PLUG0 + j] = lp_state_of(LP_ID_FIRST + j);
-        home[j] = (uint8_t)(SP_PLUG0 + j);
+    for (j = 0, own = 0; j < LP_ENGINES; j++) {   /* (the first SP_NPLUG their own, the rest shared) */
+        const uint32_t st = lp_state_of(LP_ID_FIRST + j);
+        home[j] = SP_NONE;
+        if (st && own < SP_NPLUG) {
+            home[j] = (uint8_t)(SP_PLUG0 + own);
+            sz[SP_PLUG0 + own++] = st;
+        } else if (st)
+            sl_share(j, home, sz);
     }
     for (j = 0; j < SP_N; j++)
         need += CN_SLOTS * sz[j];
     if (need > room)                             /* (not all on their own: the plugins into lace's or cane's) */
-        for (j = 0; j < LP_ENGINES; j++) {
-            const uint32_t st = sz[SP_PLUG0 + j];
-            if (!st)
-                continue;
-            home[j] = st <= SL_A(sizeof(lc_slot_t)) ? SP_LACE : SP_CANE;
-            sz[home[j]] = home[j] == SP_LACE ? SL_A(sizeof(lc_slot_t)) : SL_A(sizeof(cn_slot_t));
-            sz[SP_PLUG0 + j] = 0;
-        }
+        for (j = 0; j < LP_ENGINES; j++)
+            if (home[j] >= SP_PLUG0 && home[j] < SP_N) {
+                sz[home[j]] = 0;
+                sl_share(j, home, sz);
+            }
     for (j = 0; j < SP_N - 2; j++) {             /* CN_SLOTS each (what fits) */
         const int p = ORDER[j];
         if (!sz[p])
@@ -4834,7 +4926,7 @@ static void sl_plan(void)
     if (sz[SP_LACE])
         sl_of[EG_LACE] = SP_LACE;
     for (j = 0; j < LP_ENGINES; j++)
-        if (lp_state_of(LP_ID_FIRST + j))
+        if (home[j] != SP_NONE)
             sl_of[LP_ID_FIRST + j] = home[j];
     if (!eg_here(EG_CANE))                       /* (a pool of plugins only: not cane's) */
         sl_of[EG_CANE] = SP_NONE;
@@ -6246,8 +6338,8 @@ static void voice_render(synth_t *s, int core, int vi, float *l, float *r, float
             s->t[v->trk < NTRK ? v->trk : 0].cost_m = v->cost_m;
         }
 #if LOOM_DIAG
-        prof[SY_NPROF - 1] += tc;
-        prof[v->engine < SY_NPROF - 1 ? v->engine : 0] += tk - tc;
+        prof[SY_PROF_CHUNK] += tc;
+        prof[SY_PROF_OF(v->engine)] += tk - tc;
         if (tk > synth_vworst[0]) {
             synth_vworst[0] = tk;
             synth_vworst[1] = v->engine;
@@ -7020,10 +7112,14 @@ static const tp_info_t *slot_info(const uint8_t *par, int q, int j)
     if (k < 3) {
         i->def = (uint8_t)efx_def(ef, k);
         i->kind = KIND[efx_kind(ef, k)];
-        if (efx_kind(ef, k) == EK_LIST)
+        if (efx_kind(ef, k) == EK_LIST && ef >= EF_PLUG0) {   /* (an added effect's names knob) */
+            const int n = lp_count(efx_lp_text(ef - EF_PLUG0, k + 1));
+            i->hi = (uint8_t)(n ? n - 1 : 0), i->names = LP_LIST_F(ef - EF_PLUG0, k);
+            i->def = i->def > i->hi ? i->hi : i->def;
+        } else if (efx_kind(ef, k) == EK_LIST)
             i->hi = ef == EF_GATE ? EFX_NGATE - 1 : 2, i->names = ef == EF_GATE ? EFX_GATE_N : JUNO_N;
     } else {
-        i->def = EFX[ef].xdef[k - 3];
+        i->def = EFX[EFX_ROW(ef)].xdef[k - 3];
         i->kind = PK_NN;
         if (ef == EF_REVERB && k == 3)           /* (the reverb's mode) */
             i->hi = NRV - 1, i->kind = PK_NAMES, i->names = RV_NAME;
@@ -7102,9 +7198,8 @@ static const tp_info_t LFO_PARAM_AMP = {NM(target), 0, 3, 0, PK_NAMES, AMPP_N};
 #endif
 static tp_info_t eknob[LP_ID_FIRST][4] SY_SPARE;   /* (the added plugins': lp_knob_of) */
 #if __has_include("names_at.h")
-#define LP_NAME(e, k, s) ((name_t)(NM_EXT0 + ((e) - LP_ID_FIRST) * NM_EXT_N + (k)))   /* (synth_plugin_name's k) */
-_Static_assert((uint16_t)(NM_EXT0 + LP_ENGINES * NM_EXT_N - 1u) == NM_EXT0 + LP_ENGINES * NM_EXT_N - 1u,
-               "the added plugins' names in a name's 16 bits");
+#define LP_NAME(e, k, s) ((name_t)(NM_EXT0 + (unsigned)synth_lend(0, e) * NM_EXT_N + (unsigned)(k) - 2u))   /* (synth_plugin_name's
+                                                  * k, 2..17: its block's) */
 #else
 #define LP_NAME(e, k, s) (s)
 #endif
@@ -7271,7 +7366,7 @@ static const tp_info_t *lparam_of(int e)
 static const tp_info_t LPID_P = {NM_NONE, 0, 127, 0, PK_NUM, 0};   /* (a plugin's id in the sound: tp_lpid) */
 static const tp_info_t *lp_knob_in(const lp_desc_t *d, int e, int page, int k)   /* d 0: not installed */
 {
-    static const uint8_t KIND[4] = {PK_NN, PK_PCT, PK_BIP, PK_SWITCH};
+    static const uint8_t KIND[6] = {PK_NN, PK_PCT, PK_BIP, PK_SWITCH, PK_NAMES, PK_BIPST};   /* (LP_PLAIN ..) */
     const lp_knob_t *a = d ? &lp_row(d, page)[k] : 0;
     tp_info_t *i = &dk_ring[dk_at++ & 15u];
     (void)e;                                     /* (the host's names are the plugin's own: LP_NAME) */
@@ -7283,9 +7378,16 @@ static const tp_info_t *lp_knob_in(const lp_desc_t *d, int e, int page, int k)  
     i->name = NM_NONE;                           /* ("-": not installed, the project's values kept, 0..127) */
     if (a && a->name) {
         i->name = LP_NAME(e, 2 + page * 4 + k, a->name);
-        i->def = a->def;
-        i->kind = KIND[a->kind & 3u];
-        i->hi = a->kind == LP_SWITCH ? 1 : 127;
+        const int kd = a->kind < 6 ? a->kind : LP_PLAIN;
+        i->kind = KIND[kd];
+        i->hi = kd == LP_SWITCH ? 1 : 127;
+        if (kd == LP_NAMES) {
+            const int n = lp_count(a->name);
+            i->hi = (uint8_t)(n ? n - 1 : 0);
+            i->names = LP_LIST_E(e, page, k);
+        } else if (kd == LP_SEMITONES)
+            i->lo = 64 - LP_SEMI_RANGE, i->hi = 64 + LP_SEMI_RANGE;
+        i->def = a->def < i->lo ? i->lo : a->def > i->hi ? i->hi : a->def;
     }
     return i;
 }
@@ -7972,12 +8074,27 @@ int menv_def(int f) { return ME_P[f % ME_N].def; }
 #include "presets.h"
 const int NPRESETS = NPRESETS_N + LP_ENGINES * LP_PRESETS;
 /* the added plugins' presets (loomplug.h), as plug_boot found them in the flash (a test: its own) */
-#if defined(LOOM_PLUGINS) && LOOM_PLUGINS && !defined(PLAT_HOST)
-static const uint8_t *volatile lp_ps[LP_ENGINES] __attribute__((section(".spare")));   /* (outside the budget) */
-static const uint8_t *lp_ps_end[LP_ENGINES] __attribute__((section(".spare")));
+#if LP_IN_FLASH
+/* (on the FM-1 a bit a place, its presets checked: where they are is its header's, lp_ps_of) */
+static volatile uint32_t lp_ps_ok __attribute__((section(".spare")));
+_Static_assert(LP_ENGINES <= 32, "lp_ps_ok: a bit a place");
+uint32_t plug_place_word(int place, uint32_t at);
+const uint8_t *plug_place(int place);            /* plugins.c: place's header in the flash (0: none there) */
+static const uint8_t *lp_ps_of(int j, const uint8_t **end)
+{
+    const uint8_t *h = lp_ps_ok >> j & 1u ? plug_place(j) : 0;
+    const uint32_t at = h ? plug_place_word(j, __builtin_offsetof(lp_hdr_t, presets)) : 0u;
+    *end = h ? h + LP_HDR + plug_place_word(j, __builtin_offsetof(lp_hdr_t, len)) : 0;
+    return h && at ? h + at : 0;
+}
 #else
 static const uint8_t *volatile lp_ps[LP_ENGINES];
 static const uint8_t *lp_ps_end[LP_ENGINES];
+static const uint8_t *lp_ps_of(int j, const uint8_t **end)
+{
+    *end = lp_ps_end[j];
+    return lp_ps[j];
+}
 #endif
 static const uint8_t *lp_ps_skip(const uint8_t *p, const uint8_t *end)   /* past one preset; 0: not as the format says */
 {
@@ -8015,19 +8132,27 @@ int synth_plugin_presets_set(int e, const uint8_t *ps, uint32_t len)
             if (!(p = lp_ps_skip(p, end)))
                 ps = 0;
     }
+#if LP_IN_FLASH
+    (void)end;                                   /* (its header says where: lp_ps_of) */
+    if (ps)
+        lp_ps_ok |= 1u << (e - LP_ID_FIRST);
+    else
+        lp_ps_ok &= ~(1u << (e - LP_ID_FIRST));
+#else
     lp_ps[e - LP_ID_FIRST] = 0;                  /* (its end before it, as the render may read them) */
     lp_ps_end[e - LP_ID_FIRST] = end;
     lp_ps[e - LP_ID_FIRST] = ps;
+#endif
     return ps != 0;
 }
 static const uint8_t *lp_preset(int k)           /* an added plugin's preset k (its role byte); 0: none there */
 {
-    const uint8_t *p;
+    const uint8_t *p, *end;
     int j = (k - NPRESETS_N) / LP_PRESETS, i = (k - NPRESETS_N) % LP_PRESETS;
-    if (k < NPRESETS_N || k >= NPRESETS || !lp_eng[j] || !(p = lp_ps[j]) || i >= p[0])
+    if (k < NPRESETS_N || k >= NPRESETS || !lp_eng[j] || !(p = lp_ps_of(j, &end)) || i >= p[0])
         return 0;
     for (p++; i--;)
-        p = lp_ps_skip(p, lp_ps_end[j]);         /* (checked when it was set) */
+        p = lp_ps_skip(p, end);                  /* (checked when it was set) */
     return p;
 }
 int preset_here(int k)

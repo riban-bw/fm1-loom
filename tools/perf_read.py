@@ -32,7 +32,8 @@ import time
 HDR = [0x7D, 0x46, 0x4C]
 CMD = 26
 STAGES = ["seq", "synth0", "synth1", "drum", "fx1", "master", "wait", "fx2", "prep", "mix", "out", "all", "subs", "note", "six", "step", "sub", "comp", "locks", "notes", "fire", "drain", "fxj"]
-ENGINES = ["knit", "rayon", "jacquard", "bellows", "cane", "voile", "sample", "slice", "kit", "midi", "acid", "tulle", "lace", "tartan", "chunk"]
+ENGINES = ["knit", "rayon", "jacquard", "bellows", "cane", "voile", "sample", "slice", "kit", "midi", "acid", "tulle", "lace", "tartan", "chunk",
+           "added"]   # (synth.h SY_PROF_OF: the added plugins' engines together)
 TICK_HZ = 24e6
 SR = 44100.0
 TRAIL = ["load", "voices", "cap", "lite", "guard", "drops", "steals"]   # (lite: the 303s' switches, engine.c)
@@ -90,8 +91,8 @@ def snap(port, reset_worst=True, detail=False):
     s = {"t": a[0], "frames": a[1], "stage": dict(zip(STAGES, a[2:2 + n])), "worst": dict(zip(STAGES, a[2 + n:2 + 2 * n]))}
     s.update(dict(zip(TRAIL, a[2 + 2 * n:])))
     e = ask(port, 1 | (64 if reset_worst else 0))
-    if len(e) == 2 * (len(ENGINES) + 1) + 3:   # (the card build: multi's slot before the chunks')
-        ENGINES[-1:] = ["multi", "chunk"]
+    if len(e) == 2 * (len(ENGINES) + 1) + 3:   # (the card build: multi's slot, the added ones', then the chunks')
+        ENGINES[-2:] = ["multi", "added", "chunk"]
     k = len(ENGINES)
     s["eng"] = [e[:k], e[k:2 * k]]
     s["vworst"] = e[2 * k:2 * k + 3]

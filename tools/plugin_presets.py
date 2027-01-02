@@ -28,7 +28,10 @@ def knobs(src):
         m = re.search(r"\." + field + r"\s*=\s*\{((?:\s*\{[^{}]*\}\s*,?)*)\s*\}", text)
         if not m:
             return []
-        return [(k.group(1), int(k.group(2))) for k in re.finditer(r'\{\s*"([^"]*)"\s*,\s*(\d+)', m.group(1))]
+        # each {"name", default, ..}: a names knob's string goes on with its names ("wave\0saw\0..", more strings or
+        # a macro before the comma): the name is what comes before its first \0
+        return [(k.group(1).split("\\0")[0], int(k.group(2)))
+                for k in re.finditer(r'\{\s*"([^"]*)"[^,{}]*,\s*(\d+)', m.group(1))]
     if not name:
         raise SystemExit(f"plugin presets: {src}: no .name")
     kn, xk, yk, op = row("knob"), row("xknob"), row("yknob"), row("opt")
