@@ -809,7 +809,15 @@ void app_redraw(void)
 #else
 void app_redraw(void) { ui_redraw(); }
 #endif
-int app_sysex(const uint8_t *p, uint32_t n) { return smp_frame(p, n); }
+int app_sysex(const uint8_t *p, uint32_t n)
+{
+    const int r = smp_frame(p, n);
+#if LOOM_PLUGINS
+    if (plug_restart_due)                            /* (plugins.c PL_XRESTART: its reply sent) */
+        plug_restart();
+#endif
+    return r;
+}
 
 /* the name, the eight tracks' inks woven as threads and the version, in the default theme (pages.c THEME_BW: the splash comes
  * before the project, so before the theme picked) */

@@ -134,6 +134,7 @@ const lp_desc_t LP_SYMBOL = {
     .abi = LP_ABI,
     .engine = 18,
     .name = "vz",
+    .about = "interactive phase distortion, like Casio VZ",
     .page = "Env",
     .knob = {{"wave\0sine\0saw 1\0saw 2\0saw 3\0saw 4\0saw 5\0noise 1\0noise 2\0", 1, LP_NAMES},
              {"mode\0mix\0ring\0phase\0", 2, LP_NAMES}, {"depth", 90, LP_PLAIN}, {"ratio", 42, LP_PLAIN}},

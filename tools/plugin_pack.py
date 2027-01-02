@@ -42,7 +42,8 @@ FX = int(re.search(r"#define LP_FX (0x[0-9A-Fa-f]+)u", _LP).group(1), 16)   # an
 FX_MEM_MAX = int(re.search(r"#define LP_FX_MEM_MAX (\d+)u", _LP).group(1))
 FX_MEM = 52                                # lp_fx_desc_t.mem's place (loomplug.h checks it)
 FX_ABOUT = 60                              # and .about's
-FX_ABOUT_LEN = int(re.search(r"#define LP_FX_ABOUT_LEN (\d+)", _LP).group(1))
+ENG_ABOUT = 180                            # lp_desc_t.about's (loomplug.h checks it)
+FX_ABOUT_LEN = int(re.search(r"#define LP_ABOUT_LEN (\d+)", _LP).group(1))
 
 
 ID_BITS, ID_NONE = 28, 64                  # (loomplug.h LP_ID_BITS, LP_ID_NONE)
@@ -123,12 +124,12 @@ def link(obj, tmp, off, presets=b""):
         mem = struct.unpack_from("<I", body, at + FX_MEM)[0]
         if mem > FX_MEM_MAX:
             raise SystemExit(f"plugin: .mem {mem}: at most {FX_MEM_MAX} bytes")
-        raw = body[at + FX_ABOUT:at + FX_ABOUT + FX_ABOUT_LEN]
-        about = raw.split(b"\0")[0]
-        if len(raw) < FX_ABOUT_LEN or len(about) >= FX_ABOUT_LEN or not all(33 <= c < 127 or c == 32 for c in about):
-            raise SystemExit(f"plugin: .about: up to {FX_ABOUT_LEN - 1} plain characters")
     elif engine and not ID_FIRST <= engine < ID_FIRST + ENGINES:
         raise SystemExit(f"plugin: .engine {engine}: 0 (any) or {ID_FIRST}..{ID_FIRST + ENGINES - 1}")
+    raw = body[at + (FX_ABOUT if engine == FX else ENG_ABOUT):][:FX_ABOUT_LEN]
+    about = raw.split(b"\0")[0]
+    if len(raw) < FX_ABOUT_LEN or len(about) >= FX_ABOUT_LEN or not all(33 <= c < 127 or c == 32 for c in about):
+        raise SystemExit(f"plugin: .about: up to {FX_ABOUT_LEN - 1} plain characters")
     pid = pid or id_of(name)
     if not 0 < pid < 1 << ID_BITS or pid == ID_NONE:
         raise SystemExit(f"plugin: .id {pid:#x}: 1..{(1 << ID_BITS) - 1:#x}, not {ID_NONE}")
@@ -187,7 +188,7 @@ def pack(folder, out=None, wav=None, check=True):
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("index.txt", f"lplug 1\nabi {ABI}\nkind {'effect' if fx else 'engine'}\nengine {0 if fx else engine}\n"
                                 f"id {pid}\nname {name}\nsize {size}\nbase {AREA_LO}\npresets {presets[0] if presets else 0}\n"
-                                + (f"about {about}\n" if fx else ""))
+                                + (f"about {about}\n" if about else ""))
         z.writestr("image.bin", blob)
         z.writestr("relocs.bin", struct.pack(f"<{len(relocs)}I", *relocs))
     what = "an effect" if fx else f"engine {engine or 'any'}"

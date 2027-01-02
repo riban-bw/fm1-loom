@@ -8,7 +8,9 @@
  * tremolo of the Suitcase is the track's (the tremolo effect, or an LFO on its pan).
  * Engine page: bell (the overtones' level), bark (the pickup's growl), decay, tone (the pickup's brightness); the
  * Action page: dynamics (how much the velocity changes the sound as well as its level), beat (the tonebar's detune),
- * width (low notes to the left, high to the right), thump */
+ * width (low notes to the left, high to the right), thump; the Tine page: tonebar (its level beside the tine's),
+ * align (the pickup's place against the tine: 64 centred, the even harmonics' bark; either way more of the odd, a
+ * hollower tone), hammer (the tip's hardness: a harder one rings the bell longer and knocks brighter) */
 #include "loomplug.h"
 
 #define TI_P 4                             /* the tine, the tonebar, the tine's second and third modes */
@@ -18,6 +20,7 @@ typedef struct {
     float dc, lp;                          /* the pickup's DC, the tone's pole */
     float thump, tz;                       /* the hammer's felt: its level, its noise's pole */
     float vf;                              /* how hard, after dynamics */
+    float tk;                              /* the knock's pole */
 } ti_t;
 _Static_assert(sizeof(ti_t) <= LP_STATE_BYTES, "its state in a voice's");
 
@@ -46,8 +49,10 @@ static int ti_run(const lp_voice_t *v, float *l, float *r, int n)
         const float f = fm_clampf(v->freq, 16.0f, 12000.0f), dyn = v->xknob[0] * (1.0f / 127.0f);
         const float vel = fm_clampf(v->vel, 0.0f, 1.0f), hard = 1.0f - dyn + dyn * vel;
         const float t60 = (1.5f + 10.0f * v->knob[2]) * fm_clampf(fm_powf(262.0f / f, 0.45f), 0.25f, 3.0f);
-        const float lvl[TI_P] = {0.8f, 0.3f, 0.5f * v->knob[0] * hard, 0.2f * v->knob[0] * hard * hard};
-        const float t60s[TI_P] = {t60, t60 * 0.6f, 0.06f + 0.25f * (262.0f / f < 1.0f ? 262.0f / f : 1.0f), 0.03f};
+        const float bar = v->yknob[0] * (0.3f / 48.0f), ham = 0.4f + 1.2f * v->yknob[2] * (1.0f / 127.0f);
+        const float lvl[TI_P] = {0.8f, bar, 0.5f * v->knob[0] * hard, 0.2f * v->knob[0] * hard * hard};
+        const float t60s[TI_P] = {t60, t60 * 0.6f, (0.06f + 0.25f * (262.0f / f < 1.0f ? 262.0f / f : 1.0f)) * ham,
+                                  0.03f * ham};
         v->scratch[0] = 0.0f;
         for (int j = 0; j < TI_P; j++) {
             t->a[j] = lvl[j] * (0.35f + 0.65f * vel);
@@ -57,9 +62,13 @@ static int ti_run(const lp_voice_t *v, float *l, float *r, int n)
         }
         t->vf = hard;
         t->thump = v->xknob[3] * (0.25f / 127.0f) * vel;
+        t->tk = 0.03f + 0.1f * v->yknob[2] * (1.0f / 127.0f);   /* (the knock's brightness) */
     }
-    a2 = bark * (0.2f + 0.8f * t->vf) * 0.7f;   /* the pickup: its curve's second and third order terms */
-    a3 = -bark * (0.2f + 0.8f * t->vf) * 0.25f;
+    {   /* the pickup: its curve's second and third order terms; off centre the second gives way to the third */
+        const float off = fm_fabsf(v->yknob[1] - 64.0f) * (1.0f / 64.0f), b = bark * (0.2f + 0.8f * t->vf);
+        a2 = b * 0.7f * (1.0f - 0.8f * off);
+        a3 = -b * (0.25f + 0.5f * off);
+    }
     for (int i = 0; i < n; i++)
         out[i] = 0.0f;
     for (int j = 0; j < TI_P; j++) {
@@ -86,7 +95,7 @@ static int ti_run(const lp_voice_t *v, float *l, float *r, int n)
         float x = out[i], y = x + a2 * x * x + a3 * x * x * x;
         if (t->thump > 1e-4f) {            /* the felt: a soft, dark knock */
             const float w = (float)(int32_t)lp_rand(v->rng) * (1.0f / 2147483648.0f);
-            t->tz += 0.08f * (w - t->tz);
+            t->tz += t->tk * (w - t->tz);
             y += t->thump * t->tz;
             t->thump *= 0.996f;
         }
@@ -114,7 +123,7 @@ static void ti_picture(const lp_gfx_t *g, const lp_picture_t *p)
 {
     const float h = (float)p->height, cy = h * 0.5f, len = 150.0f, x0 = 30.0f, lv = p->level;
     const float sw = lv * 10.0f * fm_sin_turns((float)p->frame * 0.31f), gap = 26.0f - 18.0f * (float)p->knob[1] / 127.0f;
-    const int ec = p->page == 0 ? LP_NOW : LP_DIM, ac = p->page == 1 ? LP_NOW : LP_DIM;
+    const int ec = p->page != 1 ? LP_NOW : LP_DIM, ac = p->page >= 1 ? LP_NOW : LP_DIM;
     const float beat = (float)p->xknob[1] / 127.0f, wd = (float)p->xknob[2] / 127.0f;
     g->rect((int)x0 - 14, (int)cy - 22, 14, 44, 2, LP_DIM);   /* the clamp */
     for (int j = 0; j <= 30; j++) {        /* the tine: still at the clamp, swinging most at the tip */
@@ -125,7 +134,8 @@ static void ti_picture(const lp_gfx_t *g, const lp_picture_t *p)
         const float u = (float)j / 30.0f;
         g->curve(x0 + len * 0.8f * u, cy - 16.0f - sw * 0.3f * u * u * fm_sin_turns(beat * 3.0f * u + 0.25f), ac, j == 0);
     }
-    g->rect((int)(x0 + len + gap), (int)cy - 12, 10, 24, 2, ec);   /* the pickup */
+    g->rect((int)(x0 + len + gap), (int)cy - 12 + (p->yknob[1] - 64) / 8, 10, 24, 2, ec);   /* the pickup, its
+                                                                                             * alignment */
     if ((float)p->knob[0] * lv > 8.0f)
         g->dot(x0 + len, cy + sw, 2.0f + 3.0f * lv * (float)p->knob[0] / 127.0f, LP_NOW);
     g->rect((int)(120.0f - 90.0f * wd), (int)h - 6, 6, 4, 1, ac);   /* the width: low and high notes' places */
@@ -139,6 +149,9 @@ const lp_desc_t LP_SYMBOL = {
     .page = "Action",
     .knob = {{"bell", 60, LP_PERCENT}, {"bark", 50, LP_PERCENT}, {"decay", 64, LP_PERCENT}, {"tone", 70, LP_PERCENT}},
     .xknob = {{"dynamics", 80, LP_PERCENT}, {"beat", 30, LP_PERCENT}, {"width", 60, LP_PERCENT}, {"thump", 50, LP_PERCENT}},
+    .page3 = "Tine",
+    .yknob = {{"tonebar", 48, LP_PERCENT}, {"align", 64, LP_BIPOLAR}, {"hammer", 64, LP_PERCENT}},
+    .about = "tine electric piano, like Rhodes",
     .stereo = 1,
     .cost = 5,
     .run = ti_run,

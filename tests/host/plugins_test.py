@@ -81,6 +81,14 @@ static uint32_t st_crc32(const void *p, uint32_t n)   /* (fm1-base's storage.c h
     }
     return ~c;
 }
+static struct { int playing; } seq;              /* (PL_XRESTART's: busy while playing or not saved) */
+static int dirty;
+static int ui_dirty(void) { return dirty; }
+static uint32_t plat_ms(void) { return 0; }
+static uint32_t plat_sysex_queued(void) { return 0; }
+static void plat_yield(void) {}
+static int restarts;
+static void plat_restart(void) { restarts++; }
 static struct { uint8_t b[400]; uint32_t n; } rp;
 static uint8_t io[4096];
 #define sb_buf io
@@ -107,6 +115,11 @@ int main(void)
             rp.b[0] = (uint8_t)(erases & 0x7F);
             rp.b[1] = (uint8_t)(erases >> 7 & 0x7F);
             rp.n = 2;
+        } else if (f[0] == 4) {                   /* (the test's: playing or not, changes saved or not; restarts so far) */
+            seq.playing = f[1];
+            dirty = f[2];
+            rp.b[0] = (uint8_t)restarts;
+            rp.n = 1;
         } else if (f[0] == 3) {                   /* (a firmware update's loader: raw bytes, a sector erased first) */
             uint32_t off;
             memcpy(&off, f + 1, 4);
@@ -121,6 +134,11 @@ int main(void)
             continue;
         } else {
             plug_frame(f[0], f + 1, n - 1);
+            if (plug_restart_due) {               /* (as app.c's app_sysex: the reply, then the restart) */
+                plug_restart_due = 0;
+                plug_restart();
+                plug_boot();
+            }
         }
         fwrite(&rp.n, 4, 1, stdout);
         fwrite(rp.b, 1, rp.n, stdout);
@@ -305,6 +323,19 @@ def added_tests(link, d, pack):
     assert lp.marked(b"..AT..", 0xF04) and not lp.marked(b"..AT..", 0xF05) and lp.marked(b"AT", 0x1F06)
 
 
+def restart_tests(link, pack, state):
+    """PL_XRESTART: refused while playing or not saved; else it restarts and what was installed plays"""
+    lp.run(link, "uninstall", ["lace"], pack)
+    lp.run(link, "install", ["lace"], pack)
+    assert state()[0] & 1 << 7 == 0, "installed, not running before a restart"
+    for playing, dirty in ((1, 0), (0, 1)):
+        link.req(4, [playing, dirty])
+        assert link.req(lp.XRESTART, [])[-1] == 8, "busy: no restart"
+    n = link.req(4, [0, 0])[0]
+    assert link.req(lp.XRESTART, [])[-1] == 0 and link.req(4, [0, 0])[0] == n + 1, "restarted"
+    assert state() == (ALL, ALL, 0), "what was installed plays"
+
+
 def record_tests(link, pack, plugs, state):
     """what the user took away stays away past a firmware update, which puts the others back (app/plugins.c LP_REC)"""
     lace, acid = 1 << 7, 1 << 9
@@ -372,6 +403,7 @@ def main():
         link.req(0, [])
         assert state() == (ALL, ALL, 0), "rewritten over what the other build's left: its sector erased"
         lp.run(link, "list", [], pack)
+        restart_tests(link, pack, state)
         record_tests(link, pack, plugs, state)
         added_tests(link, Path(d), pack)
         link.p.stdin.close()

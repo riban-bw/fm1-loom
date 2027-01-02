@@ -221,6 +221,7 @@ const lp_desc_t LP_SYMBOL = {
     .abi = LP_ABI,
     .engine = 15,
     .name = "grand",
+    .about = "modal concert grand piano",
     .page = "Strings",
     .knob = {{"bright", 64, LP_PLAIN}, {"damp", 64, LP_PLAIN}, {"hardness", 80, LP_PLAIN}, {"width", 64, LP_PLAIN}},
     .xknob = {{"detune", 0, LP_PLAIN}, {"stretch", 64, LP_BIPOLAR}, {"body", 64, LP_PERCENT}, {"vel", 64, LP_PERCENT}},

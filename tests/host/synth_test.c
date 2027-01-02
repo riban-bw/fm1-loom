@@ -3478,17 +3478,18 @@ static void grand_tests(void)
                 ok2 &= finite && held > 0.0f && chord == 3 && synth_voices_used(S) == used0;
             }
             check("added plugins: trio, duo, tines, reeds and clav play a chord and free their voices", ok2);
-            {   /* named values (loomplug.h LP_NAMES, LP_SEMITONES): trio's wave by name, its interval in semitones */
+            {   /* named values (loomplug.h LP_NAMES, LP_SEMITONES): trio's wave 1 by name (the engine page), its
+                 * pitch 2 in semitones (the third page's second knob: TP_KSYNC on) */
                 const int tr = EG_PLUG0 + 1;
                 const tp_info_t *w, *iv;
                 char num[24], unit[8], n2[24], u2[8], n3[24], u3[8];
                 synth_plugin_set(tr, &trio_plugin);
                 w = tp_info(TP_E1, tr);
-                iv = tp_info(TP_E3, tr);
+                iv = tp_info(TP_KSYNC + 1, tr);
                 tp_text(TP_E1, 2, tr, num, unit);
-                tp_text(TP_E3, 64 + 7, tr, n2, u2);
-                tp_text(TP_E3, 64 - 12, tr, n3, u3);
-                printf("    trio: wave 2 \"%s\", interval \"%s %s\" and \"%s %s\"\n", num, n2, u2, n3, u3);
+                tp_text(TP_KSYNC + 1, 64 + 7, tr, n2, u2);
+                tp_text(TP_KSYNC + 1, 64 - 12, tr, n3, u3);
+                printf("    trio: wave 1 value 2 \"%s\", pitch 2 \"%s %s\" and \"%s %s\"\n", num, n2, u2, n3, u3);
                 check("named values: a plugin's names knob by name, its semitones knob in semitones, their ranges",
                       w->kind == PK_NAMES && w->lo == 0 && w->hi == 5 && w->def == 2 && !strcmp(num, "saw") &&
                       !strcmp(nm_at(w->names, 5), "narrow") && iv->kind == PK_BIPST && iv->lo == 40 &&

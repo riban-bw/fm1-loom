@@ -83,5 +83,5 @@ const lp_fx_desc_t LP_SYMBOL = {
     .tail = 0,
     .mem = sizeof(eq_t),
     .run = eq_run,
-    .about = "three bands: low, mid and high",
+    .about = "3 band eq: low, mid and high",
 };

@@ -7,11 +7,14 @@
   tools/loom_plugins.py uninstall NAME... | all
   tools/loom_plugins.py install FILE.lplug...     add plugins built on their own (PLUGINS.md)
   tools/loom_plugins.py uninstall NAME...         remove them, by their names
-  options: --pack FILE (default app/build/loom.plugins)
+  tools/loom_plugins.py restart                   restart the FM-1, to play what was installed (not while it
+                                                  plays or has changes not saved); install --restart does it after
+  options: --pack FILE (default app/build/loom.plugins), --restart
 
 The pack comes from the same ./build.sh as the firmware on the FM-1: they carry the same build id. A .lplug file
 needs no pack: it runs on any firmware with the same plugin interface. "all" means the pack's plugins.
-An installed engine plays after the FM-1 is switched off and on; an uninstalled one stops at once. Uninstalling
+An installed engine plays after the FM-1 restarts (restart, or switch it off and on); an uninstalled one stops at
+once. Uninstalling
 keeps a plugin's bytes until their space is wanted, so the build's plugins come back at once; an added plugin goes
 where there is room (anywhere in the plugins' area, sharing sectors), first above what a firmware update writes.
 Needs mido and a backend (pip install mido python-rtmidi)."""
@@ -25,7 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from loom_samples import Link, pack7  # noqa: E402
 
-XINFO, XERASE, XWRITE, XMAP, XREMOVE = 52, 53, 54, 56, 57   # (48..51: the build's plugins' own, until 2027-01)
+XINFO, XERASE, XWRITE, XMAP, XREMOVE, XRESTART = 52, 53, 54, 56, 57, 58   # (48..51: the build's plugins' own, until 2027-01)
 SECTOR = 0x1000
 NEED_ERASE = 7
 ENGINES = 16                               # (app/dsp/loomplug.h LP_ENGINES: the added engines at most)
@@ -33,7 +36,8 @@ EFFECTS = 16                               # (LP_EFFECTS: the added effects at m
 ADDED = (2, 3)                             # (PL_XINFO's kinds: an added engine, an added effect)
 ALIASES = {"cane": "braids", "voile": "braids", "slice": "sample", "drum": "kit", "drums": "kit"}
 RC = {1: "size or offset", 2: "erase failed", 3: "write failed", 4: "another plugin is there",
-      6: "the written data is wrong", 7: "the flash there is not erased"}
+      6: "the written data is wrong", 7: "the flash there is not erased",
+      8: "not now: the FM-1 is playing or has changes not saved (stop it and save, then restart)"}
 
 
 def read_pack(path):
@@ -349,7 +353,7 @@ def run(link, command, words, pack):
         add(link, plug)
         print(f"{plug['name']}: installed")
     if files and not words:
-        print("Switch the FM-1 off and on to play what was installed.")
+        print("Restart the FM-1 (restart, or switch it off and on) to play what was installed.")
         return
     if not pack:
         if command == "list":
@@ -386,16 +390,29 @@ def run(link, command, words, pack):
             check(link.req(XREMOVE, units(fw_of(area(link), k)["at"]), 10.0), f"{name}: uninstall")
             print(f"{name}: uninstalled")
     if command == "install":
-        print("Switch the FM-1 off and on to play what was installed.")
+        print("Restart the FM-1 (restart, or switch it off and on) to play what was installed.")
+
+
+def restart(link):
+    """the FM-1 restarted (app/plugins.c PL_XRESTART): what was installed plays; exits if it is busy"""
+    check(link.req(XRESTART, [], 5.0), "restart")
+    print("The FM-1 is restarting.")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=("list", "install", "uninstall"))
+    ap.add_argument("command", choices=("list", "install", "uninstall", "restart"))
     ap.add_argument("names", nargs="*")
     ap.add_argument("--pack", type=Path, default=Path(__file__).resolve().parents[1] / "app" / "build" / "loom.plugins")
+    ap.add_argument("--restart", action="store_true", help="restart the FM-1 after installing")
     a = ap.parse_args()
-    run(Link(), a.command, a.names, read_pack(a.pack) if a.pack.exists() else None)
+    link = Link()
+    if a.command == "restart":
+        restart(link)
+        return
+    run(link, a.command, a.names, read_pack(a.pack) if a.pack.exists() else None)
+    if a.restart and a.command == "install":
+        restart(link)
 
 
 if __name__ == "__main__":

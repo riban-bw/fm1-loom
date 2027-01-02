@@ -53,5 +53,5 @@ const lp_fx_desc_t LP_SYMBOL = {
     .tail = 0,
     .mem = sizeof(filt_t),
     .run = filt_run,
-    .about = "a resonant low/band/high-pass",
+    .about = "resonant fileter, lp/bp/hp",
 };

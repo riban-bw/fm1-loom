@@ -185,6 +185,7 @@ const lp_desc_t LP_SYMBOL = {
     .abi = LP_ABI,
     .engine = 17,
     .name = "pipes",
+    .about = "pipe organ with 6 stops",
     .page = "Stops",
     .knob = {{"principal", 100, LP_PERCENT}, {"flute", 0, LP_PERCENT}, {"octave", 70, LP_PERCENT},
              {"mixture", 0, LP_PERCENT}},

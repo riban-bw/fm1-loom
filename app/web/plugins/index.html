@@ -36,43 +36,63 @@
   progress { width: 100%; accent-color: var(--accent); }
   ul { list-style: none; padding: 0; margin: 0 0 1.2rem; border-top: 1px solid var(--rule); }
   li { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--rule); }
-  li .name { font-weight: 600; min-width: 6.5em; }
+  li .name { font-weight: 600; flex: 0 0 10.5em; }
   li .facts { color: var(--muted); font-size: 14px; flex: 1 1 12em; }
   li .state { font-size: 14px; }
   li button { min-width: 6.5em; }
+  li .tag { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: .4em; text-transform: uppercase;
+            letter-spacing: .04em; }
+  li .about { display: block; color: var(--ink); font-size: 15px; }
+  li.none { color: var(--muted); }
+  /* the connection, what is going on and what went wrong: kept in view */
+  .dock { position: sticky; top: 0; z-index: 2; background: var(--ground); padding: 10px 0 6px; margin: 0 0 1rem;
+          border-bottom: 1px solid var(--rule); }
+  .dock .bar { margin: 0 0 .4rem; }
+  .dock #alert { margin: 0 0 .4rem; }
+  #conn { font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+  #conn::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--rule); }
+  #conn.on::before { background: #2e9d5b; }
+  #restart[hidden] { display: none; }
 </style>
 </head>
 <body>
 <main>
   <h1>Plugins</h1>
-  <p>Choose the sound engines and effects on your FM-1. Connect it by USB, with LOOM-8 running, and use Chrome or Edge. MIDI is
-    always built in.</p>
-  <div class="bar">
-    <button id="connect">Connect</button>
-    <button class="quiet" id="all" disabled>Install all</button>
-    <span id="status" role="status"></span>
+  <p>Choose the synth engines and audio effects on your FM-1. Connect it by USB, with LOOM-8 running, and use Chrome or
+    Edge. MIDI is always built in.</p>
+  <div class="dock">
+    <div class="bar">
+      <span id="conn" role="status" aria-live="polite">Not connected</span>
+      <button id="connect">Connect</button>
+      <button id="restart" hidden>Restart the FM-1</button>
+      <span id="status" role="status"></span>
+    </div>
+    <p id="alert" role="alert"></p>
+    <progress id="progress" max="1" value="0" hidden aria-label="Progress"></progress>
   </div>
-  <p id="alert" role="alert"></p>
-  <progress id="progress" max="1" value="0" hidden aria-label="Progress"></progress>
-  <ul id="list"></ul>
-  <h2>Added plugins</h2>
-  <p>Engines and effects built on their own, a file each, such as grand, the grand piano, and verb, a reverb. They are
-    not part of the firmware: install the ones you want (up to four engines and four effects). They work with any firmware that has the same plugin interface. A plugin is a program that runs
-    on your FM-1: add only ones you trust.</p>
-  <ul id="offered"></ul>
-  <ul id="added"></ul>
+  <h2>Synth engines</h2>
+  <ul id="engines"></ul>
+  <h2>Audio effects</h2>
+  <ul id="effects"></ul>
   <div class="bar">
+    <button class="quiet" id="all" disabled>Install all built-in</button>
     <label>Add a plugin file (.lplug): <input type="file" id="plugfile" accept=".lplug" disabled></label>
     <span class="small" id="free"></span>
   </div>
-  <p class="small">A newly installed engine or effect appears after you switch the FM-1 off and on. A removed one stops
-    at once. A track that uses a missing engine keeps its settings and is silent; an effect slot whose effect is missing
-    keeps its settings and lets the sound through (a send is silent). The FM-1's sound may stutter while it writes.</p>
-  <p class="small">The engines and effects share the flash, the engines the RAM for their voices. Removing one keeps its bytes until another
-    plugin needs the space, so putting it back is quick. Added plugins go where there is room, first above what a
-    firmware update rewrites: one that had to go lower (in space a removed engine left) is erased by the next firmware
-    update, and you install it again here. The more engines you remove, the more voices the others may play at once.</p>
-  <p class="small">The engines and effects in the first list only work with the firmware they were built with. <span id="packnote"></span>
+  <p class="small">A newly installed engine or effect plays once the FM-1 restarts: press Restart the FM-1 above (when
+    it is stopped and its project saved), or switch it off and on. A removed one stops at once. A track that uses a
+    missing engine keeps its settings and is silent; an effect slot whose effect is missing keeps its settings and lets
+    the sound through (a send is silent). The FM-1's sound may stutter while it writes.</p>
+  <p class="small"><b>Built in</b> plugins are parts of the firmware, moved out so you can remove the ones you don't
+    use and make room: they only work with the firmware they were built with, and a firmware update puts them back,
+    except those you removed. <b>Added</b> plugins are built on their own, a file each, and work with any firmware that
+    has the same plugin interface. A plugin is a program that runs on your FM-1: add only ones you trust.</p>
+  <p class="small">What limits how many you can install is what they use: the flash (the room left is shown under the lists), and for engines the
+    RAM for their voices, shared among those installed (the more engines, the fewer voices each may play at once).
+    Removing one keeps its bytes until another plugin needs the space, so putting it back is quick. Added plugins go
+    where there is room, first above what a firmware update rewrites: one that had to go lower (in space a removed
+    built-in plugin left) is erased by the next firmware update, and you install it again here.</p>
+  <p class="small"><span id="packnote"></span>
     <label>Use another plugin pack (loom.plugins): <input type="file" id="packfile" accept=".plugins,.zip"></label></p>
 </main>
 <script type="module">
@@ -81,7 +101,7 @@ const PACK = /*PACK*/null;
 const PLUGS = /*PLUGS*/[];
 let offered = [];
 const $ = (id) => document.getElementById(id);
-let link = null, pack = null, info = null, extra = null, busy = false;
+let midi = null, link = null, pack = null, info = null, extra = null, busy = false;
 
 const hex = (n) => n.toString(16).toUpperCase().padStart(8, "0");
 const say = (t) => { $("status").textContent = t; };
@@ -89,70 +109,82 @@ const fail = (t) => { $("alert").textContent = t; };
 const matches = () => !!(pack && info && info.build === pack.build && info.count === pack.plugs.length);
 const stored = (p) => !!(info.stored >> p.k & 1);
 const running = (p) => !!(info.running >> p.k & 1);
+const kb = (n) => `${(n / 1024).toFixed(1)} KB`;
+const WAITING = "Installed: restart the FM-1";
 
-function render() {
-  const ok = matches();
-  $("list").textContent = "";
-  for (const p of pack ? pack.plugs : []) {
-    const li = document.createElement("li");
-    const span = (cls, text) => Object.assign(document.createElement("span"), { className: cls, textContent: text });
-    const state = !info || !ok ? "" : !stored(p) ? "Not installed" : running(p) ? "Installed" : "Installed: restart the FM-1";
-    const b = Object.assign(document.createElement("button"), { textContent: ok && stored(p) ? "Remove" : "Install" });
-    if (ok && stored(p)) b.className = "quiet";
-    b.disabled = busy || !ok;
-    b.setAttribute("aria-label", `${b.textContent} ${p.name}`);
-    b.onclick = () => work(() => (stored(p) ? remove(p) : install([p])));
-    li.append(span("name", p.name), span("facts", `${p.engines === p.name ? "" : `${p.engines} · `}${(p.image.length / 1024).toFixed(1)} KB`),
-              span("state", state), b);
-    $("list").append(li);
-  }
-  renderAdded();
-  $("all").disabled = busy || !ok || pack.plugs.every(stored);
-  $("connect").disabled = busy;
-  $("packfile").disabled = busy;
-  $("packnote").textContent = pack ? `This pack is for build ${hex(pack.build)}.` : "This page holds no plugin pack.";
-  if (info && pack && !ok) {
-    fail(`The FM-1's firmware (build ${hex(info.build)}) is not the one this plugin pack was built with ` +
-         `(build ${hex(pack.build)}). Install the firmware from the same build, or choose its loom.plugins below.`);
-  }
+// one row: its name (and whether it is built in or added), what it is, its facts, its state and its button
+function row({ name, tag, about, facts, state, label, quiet, disabled, onclick, file }) {
+  const li = document.createElement("li");
+  const span = (cls, text) => Object.assign(document.createElement("span"), { className: cls, textContent: text });
+  const nm = span("name", name);
+  nm.append(span("tag", tag));
+  const f = span("facts", facts);
+  if (about) f.prepend(span("about", about));
+  if (file) f.append(" · ", file);
+  const b = Object.assign(document.createElement("button"), { textContent: label, disabled });
+  if (quiet) b.className = "quiet";
+  b.setAttribute("aria-label", `${label} ${name}`);
+  b.onclick = onclick;
+  li.append(nm, f, span("state", state), b);
+  return li;
 }
 
-function renderAdded() {
-  $("offered").textContent = "";
+function builtInRow(p, ok) {
+  const there = ok && stored(p);
+  return row({ name: p.name, tag: "built in", about: p.about,
+    facts: `${p.engines === p.name ? "" : `${p.engines.replace(/^effects?: /, "")} · `}${kb(p.image.length)}`,
+    state: !link || !ok ? "" : !there ? "Not installed" : running(p) ? "Installed" : WAITING,
+    label: there ? "Remove" : "Install", quiet: there, disabled: busy || !link || !ok,
+    onclick: () => work(() => (stored(p) ? remove(p) : install([p]))) });
+}
+
+function addedRow(p, there) {   // p: offered (a .lplug this page holds) or only installed (there: the FM-1's entry)
+  const o = offered.find((q) => q.id === (there ? there.id : p.id)) || null, q = o || p;
+  const facts = [kb(q.size)];
+  if (o && o.presets) facts.push(`${o.presets} preset${o.presets > 1 ? "s" : ""}`);
+  const file = o ? Object.assign(document.createElement("a"), { textContent: `${o.name}.lplug`,
+    download: `${o.name}.lplug`, href: URL.createObjectURL(new Blob([o.bytes])) }) : null;
+  return row({ name: q.name, tag: "added", about: o ? o.about : "", facts: facts.join(" · "), file,
+    state: there ? (there.running ? "Installed" : WAITING) : extra ? "Not installed" : "",
+    label: there ? "Remove" : "Install", quiet: !!there, disabled: busy || !link || !extra,
+    onclick: () => work(there ? async () => {
+      say(`Removing ${there.name}…`);
+      await removeAdded(link, there);
+      say(`Removed ${there.name}.`);
+    } : () => addOne(o)) });
+}
+
+function render() {
+  const ok = matches(), lists = { engine: $("engines"), effect: $("effects") };
+  for (const l of Object.values(lists)) l.textContent = "";
+  for (const p of pack ? pack.plugs : []) lists[p.kind === "effect" ? "effect" : "engine"].append(builtInRow(p, ok));
+  const mine = extra ? extra.plugs : [];
   for (const p of offered) {
-    if (extra && extra.plugs.some((q) => q.id === p.id)) continue;   // (installed: in the list below)
-    const li = document.createElement("li");
-    const span = (cls, text) => Object.assign(document.createElement("span"), { className: cls, textContent: text });
-    const b = Object.assign(document.createElement("button"), { textContent: "Install", disabled: busy || !extra });
-    b.setAttribute("aria-label", `Install ${p.name}`);
-    b.onclick = () => work(() => addOne(p));
-    const file = Object.assign(document.createElement("a"), { textContent: `${p.name}.lplug`, download: `${p.name}.lplug`,
-      href: URL.createObjectURL(new Blob([p.bytes])) });
-    const facts = span("facts", (p.kind === "effect" ? `${p.about || "effect"} · ` : "") + `${(p.size / 1024).toFixed(1)} KB · ` +
-                       (p.presets ? `${p.presets} preset${p.presets > 1 ? "s" : ""} · ` : ""));
-    facts.append(file);
-    li.append(span("name", p.name), facts, span("state", extra ? "Not installed" : ""), b);
-    $("offered").append(li);
+    const there = mine.find((q) => q.id === p.id);
+    lists[p.kind === "effect" ? "effect" : "engine"].append(addedRow(p, there));
   }
-  $("added").textContent = "";
-  for (const p of extra ? extra.plugs : []) {
-    const li = document.createElement("li");
-    const span = (cls, text) => Object.assign(document.createElement("span"), { className: cls, textContent: text });
-    const b = Object.assign(document.createElement("button"), { textContent: "Remove", className: "quiet", disabled: busy });
-    b.setAttribute("aria-label", `Remove ${p.name}`);
-    b.onclick = () => work(async () => {
-      say(`Removing ${p.name}…`);
-      await removeAdded(link, p);
-      say(`Removed ${p.name}.`);
-    });
-    li.append(span("name", p.name), span("facts", (p.kind === "effect" ? "effect · " : "") + `${(p.size / 1024).toFixed(1)} KB`),
-              span("state", p.running ? "Installed" : "Installed: restart the FM-1"), b);
-    $("added").append(li);
+  for (const p of mine.filter((q) => !offered.some((o) => o.id === q.id)))   // (added from a file of the user's)
+    lists[p.kind].append(addedRow({ ...p, about: "" }, p));
+  for (const l of Object.values(lists))
+    if (!l.children.length) l.append(Object.assign(document.createElement("li"), { className: "none", textContent: "None." }));
+  const waiting = !!link && ((ok && pack.plugs.some((p) => stored(p) && !running(p))) || mine.some((p) => !p.running));
+  $("conn").textContent = link ? "Connected" : "Not connected";
+  $("conn").classList.toggle("on", !!link);
+  $("connect").textContent = link ? "Connect again" : "Connect";
+  $("connect").className = link ? "quiet" : "";
+  $("connect").disabled = busy;
+  $("restart").hidden = !waiting;
+  $("restart").disabled = busy;
+  $("all").disabled = busy || !link || !ok || pack.plugs.every(stored);
+  $("packfile").disabled = busy;
+  $("plugfile").disabled = busy || !link || !extra;
+  $("free").textContent = extra ? `${extra.free} KB free for added plugins.`
+    : link && info ? "This firmware takes no added plugins." : "";
+  $("packnote").textContent = pack ? `The built-in plugins here are for build ${hex(pack.build)}.` : "This page holds no plugin pack.";
+  if (link && info && pack && !ok) {
+    fail(`The FM-1's firmware (build ${hex(info.build)}) is not the one this page's built-in plugins were built with ` +
+         `(build ${hex(pack.build)}). Install the firmware from the same build, or choose its loom.plugins below.`);
   }
-  if (extra && !extra.plugs.length) $("added").append(Object.assign(document.createElement("li"), { textContent: "None yet." }));
-  $("free").textContent = extra ? `${extra.free} KB free for them.`
-    : info ? "This firmware takes no added plugins." : "Connect first.";
-  $("plugfile").disabled = busy || !extra;
 }
 
 async function add(file) { await addOne(await readPlug(new Uint8Array(await file.arrayBuffer()))); }
@@ -162,7 +194,13 @@ async function addOne(plug) {
   bar.hidden = false;
   say(`Installing ${plug.name}…`);
   await addPlugin(link, plug, (f) => { bar.value = f; });
-  say(`Done. Switch the FM-1 off and on to use ${plug.name}.`);
+  say(`Installed ${plug.name}. Restart the FM-1 to play it.`);
+}
+
+async function refresh() {
+  if (!link) return;
+  info = await pluginInfo(link).catch(() => info);
+  extra = await addedInfo(link).catch(() => extra);
 }
 
 async function work(f) {
@@ -173,31 +211,61 @@ async function work(f) {
   try { await f(); }
   catch (e) { say(""); fail(e.message); }
   finally {
-    if (link && info) {
-      info = await pluginInfo(link).catch(() => info);
-      extra = await addedInfo(link);
-    }
+    await refresh();
     busy = false;
     $("progress").hidden = true;
     render();
   }
 }
 
-async function connect() {
-  if (!navigator.requestMIDIAccess) throw new Error("This browser can't talk to MIDI devices. Use Chrome or Edge.");
-  let midi;
-  try { midi = await navigator.requestMIDIAccess({ sysex: true }); }
-  catch (_) { throw new Error("MIDI with SysEx was not allowed. Allow MIDI in the site settings, then try again."); }
-  say("Looking for the FM-1…");
+function drop() {
   if (link) link.close();
   link = null;
   info = null;
   extra = null;
-  const res = await seekLink(midi);
+}
+
+async function access() {
+  if (midi) return midi;
+  if (!navigator.requestMIDIAccess) throw new Error("This browser can't talk to MIDI devices. Use Chrome or Edge.");
+  try { midi = await navigator.requestMIDIAccess({ sysex: true }); }
+  catch (_) { throw new Error("MIDI with SysEx was not allowed. Allow MIDI in the site settings, then try again."); }
+  midi.onstatechange = (e) => {   // (the cable out, or the FM-1 off or restarting: nothing to install to)
+    if (link && e.port.state === "disconnected" && (e.port.id === link.input.id || e.port.id === link.output.id)) {
+      drop();
+      if (!busy) { say("The FM-1 was disconnected."); render(); }
+    }
+  };
+  return midi;
+}
+
+async function connect() {
+  const m = await access();
+  say("Looking for the FM-1…");
+  drop();
+  render();
+  const res = await seekLink(m);
   if (!res.link) throw new Error(notFound(res, "the plugins page"));
   link = res.link;
   info = await pluginInfo(link);
-  say("Connected.");
+  say("");
+}
+
+async function restart() {
+  say("Restarting the FM-1…");
+  await restartDevice(link);
+  drop();
+  render();
+  const until = Date.now() + 25000;   // (it is back on USB in a few seconds)
+  await new Promise((r) => setTimeout(r, 2500));
+  while (!link && Date.now() < until) {
+    const res = await seekLink(midi, 800).catch(() => ({}));
+    if (res.link) link = res.link;
+    else await new Promise((r) => setTimeout(r, 1000));
+  }
+  if (!link) throw new Error("The FM-1 restarted but didn't come back on USB. Check it is on, then press Connect.");
+  info = await pluginInfo(link);
+  say("Restarted: what you installed plays now.");
 }
 
 async function install(plugs) {
@@ -212,7 +280,7 @@ async function install(plugs) {
     if (again.length) say(`Installed ${p.name}, and ${again.join(", ")} again beside it.`);
     done++;
   }
-  say("Done. Switch the FM-1 off and on to use what you installed.");
+  say("Installed. Restart the FM-1 to play what you installed.");
 }
 
 async function remove(p) {
@@ -226,6 +294,7 @@ async function remove(p) {
 async function load(bytes) { pack = await readPack(bytes); }
 
 $("connect").onclick = () => work(connect);
+$("restart").onclick = () => work(restart);
 $("all").onclick = () => work(() => install(pack.plugs));
 $("plugfile").onchange = (e) => {
   const f = e.target.files[0];

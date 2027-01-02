@@ -178,6 +178,7 @@ const lp_desc_t LP_SYMBOL = {
     .abi = LP_ABI,
     .engine = 16,
     .name = "tonewheel",
+    .about = "tonewheel organ with 9 drawbars, like B3",
     .page = "Upper",
     .knob = {{"16'" TW_STEPS, 8, LP_NAMES}, {"5 1/3'" TW_STEPS, 8, LP_NAMES}, {"8'" TW_STEPS, 8, LP_NAMES},
              {"4'" TW_STEPS, 0, LP_NAMES}},

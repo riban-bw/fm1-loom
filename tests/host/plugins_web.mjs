@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { Link, HDR } from "../../app/web/samples/loom_samples.js";
 import { readPack, pluginInfo, installPlugin, removePlugin, readPlug, addedInfo, addPlugin, removeAdded, relocate,
-  marked, EFFECTS } from "../../app/web/plugins/plugins.js";
+  marked, EFFECTS, restartDevice } from "../../app/web/plugins/plugins.js";
 
 const [exe, packFile, plugFile] = process.argv.slice(2);
 const dev = spawn(exe, [], { stdio: ["pipe", "pipe", "inherit"] });
@@ -37,8 +37,11 @@ assert.deepEqual([i.build, i.count, i.running, i.stored, i.kept], [pack.build, N
 for (const p of pack.plugs) await installPlugin(link, p, () => {}, pack.plugs);
 i = await pluginInfo(link);
 assert.deepEqual([i.running, i.stored], [0, ALL], "stored, not running before a restart");
-await restart();
-assert.equal((await pluginInfo(link)).running, ALL);
+await link.req(4, [1, 0]);                         // (the harness's: playing)
+await assert.rejects(restartDevice(link), /playing, or has changes/, "no restart while it plays");
+await link.req(4, [0, 0]);
+await restartDevice(link);                          // (the harness restarts at once)
+assert.equal((await pluginInfo(link)).running, ALL, "restarted: all of them play");
 await assert.rejects(installPlugin(link, pack.plugs[0]), /another plugin is there/, "no write over a running plugin");
 await removePlugin(link, pack.plugs[7]);
 i = await pluginInfo(link);

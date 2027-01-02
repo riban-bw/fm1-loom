@@ -7,9 +7,9 @@ import { crc32, pack7 } from "../samples/loom_samples.js";
 export const ENGINES = 16;  // (app/dsp/loomplug.h LP_ENGINES: the added engines at most, as the RAM allows)
 export const EFFECTS = 16;  // (LP_EFFECTS: the added effects at most)
 const added = (p) => p.kind === 2 || p.kind === 3;   // (PL_XINFO's kinds: an added engine, an added effect)
-export const PL_XINFO = 52, PL_XERASE = 53, PL_XWRITE = 54, PL_XMAP = 56, PL_XREMOVE = 57;   // (48..51 until 2027-01)
+export const PL_XINFO = 52, PL_XERASE = 53, PL_XWRITE = 54, PL_XMAP = 56, PL_XREMOVE = 57, PL_XRESTART = 58;   // (48..51 until 2027-01)
 export const PL_RC = { 1: "a size or offset", 2: "erasing", 3: "writing", 4: "another plugin is there",
-  6: "the written data is wrong", 7: "the flash there is not erased" };
+  6: "the written data is wrong", 7: "the flash there is not erased", 8: "busy" };
 const SECTOR = 0x1000, NEED_ERASE = 7;
 
 export async function unzip(bytes) {
@@ -37,11 +37,17 @@ export async function readPack(bytes) {
   const files = await unzip(bytes);
   if (!files.has("index.txt")) throw new Error("not a plugin pack");
   const lines = new TextDecoder().decode(files.get("index.txt")).trim().split("\n");
+  const about = new Map();   // (about.txt: name, kind, what it is; a pack without it: all engines, no description)
+  for (const line of files.has("about.txt") ? new TextDecoder().decode(files.get("about.txt")).trim().split("\n") : []) {
+    const [name, kind, ...text] = line.split(" ");
+    about.set(name, { kind, about: text.join(" ") });
+  }
   const plugs = lines.slice(1).map((line) => {
     const [k, name, , , ...engines] = line.split(" ");
     const image = files.get(`${name}.bin`);
     if (!image) throw new Error("not a plugin pack");
-    return { k: Number(k), name, image, engines: engines.join(" ") };
+    const a = about.get(name) || { kind: "engine", about: "" };
+    return { k: Number(k), name, image, engines: engines.join(" "), kind: a.kind, about: a.about };
   });
   return { build: parseInt(lines[0].split(" ")[1], 16), plugs };
 }
@@ -271,6 +277,17 @@ export async function addedInfo(link) {
 }
 
 export const removeAdded = (link, p) => ask(link, PL_XREMOVE, [p.u & 0x7F, p.u >> 7], 10000, `${p.name}: removing`);
+
+// the FM-1 restarted, so what was installed plays (app/plugins.c PL_XRESTART): it answers first, then goes off USB for
+// a few seconds; refused while it plays or has changes not saved
+export async function restartDevice(link) {
+  const r = await link.req(PL_XRESTART, [], 3000);
+  if (r[r.length - 1] === 8) {
+    throw new Error("The FM-1 is playing, or has changes that aren't saved yet. Stop it and save the project, " +
+      "then press Restart again.");
+  }
+  if (r[r.length - 1]) throw new Error(`Restarting the FM-1 failed (${PL_RC[r[r.length - 1]] || r[r.length - 1]}).`);
+}
 
 // where placePlug() says: erased flash first, above what a firmware update writes, sharing sectors
 export async function addPlugin(link, plug, progress = () => {}) {

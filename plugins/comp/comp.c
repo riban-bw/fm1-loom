@@ -51,5 +51,5 @@ const lp_fx_desc_t LP_SYMBOL = {
     .tail = 0,
     .mem = sizeof(comp_t),
     .run = comp_run,
-    .about = "a compressor: denser, more even",
+    .about = "compressor: dense and even",
 };

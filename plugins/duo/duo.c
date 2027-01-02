@@ -7,8 +7,9 @@
  * field. The filter and its envelope are the track's: the presets choose its 12 dB state-variable low-pass, as the
  * OB-X's (after the SEM) was.
  * Engine page: wave (saw .. pulse), width (the pulse's, 50 % .. 5 %), detune (osc 2, up to 30 cents), interval
- * (osc 2's, -24 .. +24 semitones: 64 none); the Voice page: slop, spread, pwm (how far the LFO moves the width), noise.
- * Its option: sync */
+ * (osc 2's, -24 .. +24 semitones: 64 none); the Voice page: slop, spread, pwm (how far the LFO moves the width), noise;
+ * the Mod page: osc 2 (its level), rate (the pulse width LFO's, 0.1 .. 8 Hz), sub (a square an octave under osc 1)
+ * and xmod (osc 2 bending osc 1's pitch, the OB-X's cross mod: clangorous). Its option: sync */
 #include "loomplug.h"
 
 typedef struct {
@@ -17,6 +18,8 @@ typedef struct {
     float off[2], lev;                     /* the voice's slop: each oscillator's tuning (cents), its level */
     float wander;                          /* the slop's slow drift */
     float nz;
+    float sub;                             /* the sub's sign: turns over each osc 1 cycle */
+    float last;                            /* osc 2's last sample, for the cross mod */
 } duo_t;
 _Static_assert(sizeof(duo_t) <= LP_STATE_BYTES, "its state in a voice's");
 
@@ -48,6 +51,8 @@ static int duo_run(const lp_voice_t *v, float *l, float *r, int n)
     const float m = v->knob[0], slop = v->xknob[0] * (1.0f / 127.0f), spread = v->xknob[1] * (1.0f / 127.0f);
     const float pwm = v->xknob[2] * (0.4f / 127.0f), noise = v->xknob[3] * (0.5f / 127.0f);
     const int sync = v->opt[0] > 0.5f;
+    const float lev2 = v->yknob[0] * (1.0f / 127.0f), rate = 0.1f * fm_exp2f(v->yknob[1] * (6.32f / 127.0f));
+    const float subl = v->yknob[2] * (0.8f / 127.0f), xmod = v->yknob[3] * (0.9f / 127.0f);
     const float f0 = fm_clampf(v->freq, 8.0f, 12000.0f) / LP_SR;
     float dt[2], pw, gl, gr;
     if (v->scratch[0] > 0.5f) {            /* a key down: this voice's slop for the note */
@@ -67,15 +72,20 @@ static int duo_run(const lp_voice_t *v, float *l, float *r, int n)
                           slop * (s->off[1] - s->wander) * (1.0f / 1200.0f));
     dt[0] = fm_minf(dt[0], 0.45f);
     dt[1] = fm_minf(dt[1], 0.45f);
-    s->lfo = duo_frac(s->lfo + (float)n * (0.7f / LP_SR));
+    if (s->sub == 0.0f)
+        s->sub = 1.0f;
+    s->lfo = duo_frac(s->lfo + (float)n * rate * (1.0f / LP_SR));
     pw = fm_clampf(0.5f - 0.45f * v->knob[1] + pwm * fm_sin_turns(s->lfo), 0.03f, 0.97f);
     gl = 0.3f * (1.0f + slop * s->lev);
     gr = gl;
     for (int i = 0; i < n; i++) {
         float a, b, nz = 0.0f;
-        float p0 = s->ph[0] + dt[0], p1 = s->ph[1] + dt[1];
+        float p0 = s->ph[0] + dt[0] * (1.0f + xmod * s->last), p1 = s->ph[1] + dt[1];
+        if (p0 < 0.0f)
+            p0 += 1.0f;
         if (p0 >= 1.0f) {
-            p0 -= 1.0f;
+            p0 -= (float)(int)p0;
+            s->sub = -s->sub;
             if (sync)                      /* (osc 2 starts again with osc 1's cycle) */
                 p1 = p0 * (dt[1] / dt[0]);
         }
@@ -83,8 +93,10 @@ static int duo_run(const lp_voice_t *v, float *l, float *r, int n)
             p1 -= (float)(int)p1;
         s->ph[0] = p0;
         s->ph[1] = p1;
-        a = duo_osc(p0, dt[0], m, pw);
+        a = duo_osc(p0, dt[0], m, pw) + subl * s->sub;
         b = duo_osc(p1, dt[1], m, pw);
+        s->last = b;
+        b *= lev2;
         if (noise > 0.0f) {
             s->nz += 0.5f * ((float)(int32_t)lp_rand(v->rng) * (1.0f / 2147483648.0f) - s->nz);
             nz = noise * s->nz;
@@ -105,9 +117,10 @@ static void duo_picture(const lp_gfx_t *g, const lp_picture_t *p)
     const float ratio = fm_exp2f(((float)(p->knob[3] - 64) +
                                   0.3f * (float)p->knob[2] / 127.0f) * (1.0f / 12.0f));
     const float sp = (float)p->xknob[1] / 127.0f, sl = (float)p->xknob[0] / 127.0f, h = (float)p->height;
-    const int wc = p->page == 0 ? LP_NOW : LP_DIM, vc = p->page == 1 ? LP_NOW : LP_DIM;
+    const int wc = p->page != 1 ? LP_NOW : LP_DIM, vc = p->page == 1 ? LP_NOW : LP_DIM;
     for (int k = 0; k < 2; k++) {
-        const float mid = h * (k ? 0.66f : 0.3f), amp = h * 0.13f, cyc = k ? 2.0f * fm_minf(ratio, 4.0f) : 2.0f;
+        const float mid = h * (k ? 0.66f : 0.3f), cyc = k ? 2.0f * fm_minf(ratio, 4.0f) : 2.0f;
+        const float amp = h * 0.13f * (k ? 0.25f + 0.75f * (float)p->yknob[0] / 127.0f : 1.0f);
         for (int j = 0; j <= 80; j++) {
             const float u = (float)j / 80.0f, wob = k ? sl * 3.0f * fm_sin_turns(u * 1.3f + (float)p->frame * 0.02f) : 0.0f;
             g->curve(40.0f + 180.0f * u, mid + wob - amp * duo_osc(duo_frac(u * cyc + 0.0001f), 0.0f, m, pw), wc, j == 0);
@@ -128,7 +141,10 @@ const lp_desc_t LP_SYMBOL = {
     .knob = {{"wave", 0, LP_PERCENT}, {"width", 40, LP_PERCENT}, {"detune", 40, LP_PERCENT},
              {"interval", 64, LP_SEMITONES}},
     .xknob = {{"slop", 50, LP_PERCENT}, {"spread", 60, LP_PERCENT}, {"pwm", 30, LP_PERCENT}, {"noise", 0, LP_PERCENT}},
+    .page3 = "Mod",
+    .yknob = {{"osc 2", 127, LP_PERCENT}, {"rate", 53, LP_PERCENT}, {"sub", 0, LP_PERCENT}, {"xmod", 0, LP_PERCENT}},
     .opt = {{"sync", 0, LP_SWITCH}},
+    .about = "2 oscillator VA, like OB-X",
     .stereo = 1,
     .glide = 0x7,
     .cost = 5,

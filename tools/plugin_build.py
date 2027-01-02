@@ -30,6 +30,17 @@ ENGINES = {"braids": "cane, voile", "sample": "sample, slice",
            "dirt": "effects: drive, rat, fold, crush, ring, tilt, tape, sampler, lofi",
            "motion": "effects: tremolo, gate, phaser, univibe, chorus, juno, autowah",
            "delay": "effect: delay", "reverb": "effects: reverb, rumble"}
+# what each is, for the plugins page (the pack's about.txt: kind and description a line, as an added plugin's .about)
+EFFECTS = ("dirt", "motion", "delay", "reverb")
+ABOUT = {"knit": "the everyday subtractive synth", "rayon": "FM: e-pianos, bells, mallets",
+         "jacquard": "wavetables, scanned and bent", "bellows": "an organ with a rotary speaker",
+         "braids": "modelled instruments and voices", "sample": "plays a sample, or slices one",
+         "tulle": "a cloud of grains from a sample", "lace": "struck and bowed resonators",
+         "tartan": "a four-note chord from each key", "acid": "a TB-303 bass line",
+         "kit": "drum kits: 30 models, any key", "dirt": "distortion and lofi grit",
+         "motion": "modulation: sweeps and swirls", "delay": "rhythmic echoes",
+         "reverb": "a reverb, and a dark rumble"}
+assert all(len(a) < 32 for a in ABOUT.values()) and set(ABOUT) == set(NAMES)
 ALIASES = {"cane": "braids", "voile": "braids", "slice": "sample", "drum": "kit", "drums": "kit",
            "drumline": "kit", "d909": "kit", "digisophie": "kit"}
 # where the firmware ends and the plugins' area starts: the one trade between the two (code above the firmware's end is
@@ -221,6 +232,8 @@ def main():
                 lines.append(f"{i} {n} {len(blob)} {size} {ENGINES.get(n, n)}")
                 print(f"plugin   {n:9} {len(blob):6} B  at {off:#x}")
             z.writestr("index.txt", "\n".join(lines) + "\n")
+            z.writestr("about.txt", "".join(f"{n} {'effect' if n in EFFECTS else 'engine'} {ABOUT[n]}\n"
+                                            for n in NAMES))
         # an update record's mark ("AT" at 0xF06 of a sector, base/include/plat.h): never, where each plugin goes
         # (APP_END is a sector's start)
         bad = [s for s in range(0, len(every), SECTOR) if every[s + 0xF06:s + 0xF08] == b"AT"]

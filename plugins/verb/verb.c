@@ -70,5 +70,5 @@ const lp_fx_desc_t LP_SYMBOL = {
     .tail = 1,
     .mem = sizeof(verb_t),
     .run = run,
-    .about = "a simple, light reverb",
+    .about = "simple reverb",
 };

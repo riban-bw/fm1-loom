@@ -174,7 +174,9 @@ Its presets (`plugins/grand/presets.py`) are in the file and appear among the pr
   what limit them (PLUGINS.md, Space).
 - Uninstalling keeps a plugin's bytes (a bit in its header says it is removed), so installing it again is quick and
   needs no erase while they are there. Its space is reused when an added plugin needs it.
-- An install takes effect after the FM-1 is switched off and on. An uninstall stops the engine at once.
+- An install takes effect after the FM-1 restarts: `tools/loom_plugins.py restart` (or `install --restart`), Restart
+  the FM-1 on the plugins page, or switch it off and on. A restart over USB is refused while the FM-1 plays or has
+  changes not saved. An uninstall stops the engine at once.
 - `app/build/loom.plugins` only works with the firmware from the same build.
 - The web installer and `fm1_install.py` flash the listed plugins with the firmware.
 

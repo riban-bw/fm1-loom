@@ -384,9 +384,19 @@ static int lp_remove(uint32_t off)
  *   PL_XMAP   56                 -> units, a bit each (7 a byte, the first unit lowest): 1 its bytes all erased
  *   PL_XREMOVE 57 u              -> rc             the plugin at u removed; the build's whole there but removed:
  *                                                  taken back (lp_remove)
- * rc: 1 range, 2 erase, 3 write, 4 a plugin is there, 7 not erased there (erase first)
+ *   PL_XRESTART 58               -> rc             restart the FM-1 now (after this reply), so what was installed
+ *                                                  plays: 8 not now (playing, or changes not saved yet)
+ * rc: 1 range, 2 erase, 3 write, 4 a plugin is there, 7 not erased there (erase first), 8 busy
  * (numbers in groups of seven bits, the lowest first, as the others here) */
-enum { PL_XINFO = 52, PL_XERASE, PL_XWRITE, PL_XMAP = 56, PL_XREMOVE };
+enum { PL_XINFO = 52, PL_XERASE, PL_XWRITE, PL_XMAP = 56, PL_XREMOVE, PL_XRESTART };
+static uint8_t plug_restart_due;             /* (PL_XRESTART: after its reply is out, app_sysex) */
+static void plug_restart(void)
+{
+    const uint32_t t0 = plat_ms();
+    while (plat_sysex_queued() && plat_ms() - t0 < 200u)   /* (the reply out first: the page waits for it) */
+        plat_yield();
+    plat_restart();
+}
 static void lp_info(uint32_t from)          /* the entries from from, as many as a reply holds (the rest: asked again) */
 {
     lp_map();
@@ -454,6 +464,10 @@ static void plug_frame(uint32_t cmd, const uint8_t *a, uint32_t na)
         const uint32_t got = na > 3u ? rp_unpack(a + 3, na - 3u, buf, 256u) : 0u;
         lp_map();
         rp_byte(got ? (uint32_t)lp_put(off, buf, got) : 1u);
+    } else if (cmd == PL_XRESTART) {
+        const int busy = seq.playing || ui_dirty();
+        rp_byte(busy ? 8u : 0u);
+        plug_restart_due = (uint8_t)!busy;
     } else {                                 /* PL_XREMOVE */
         const uint32_t u = na >= 2u ? rp_arg(a, 2) : LP_UNITS;
         rp_byte(u < LP_UNITS ? (uint32_t)lp_remove(u * LP_ALIGN) : 1u);

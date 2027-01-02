@@ -6,8 +6,14 @@ firmware, and runs on any LOOM-8 firmware with the same plugin interface (`LP_AB
 piano) is a full example; `plugins/template` is the one to copy. `plugins/verb` is an effect; `plugins/echo`, `comp`,
 `dist`, `eq`, `flanger` and `filter` are more, and `trio`, `duo`, `tines`, `reeds` and `clav` more engines.
 
-This is for added plugins. The engines and effects listed in `app/plugins.list` are also installable, but they are
-linked with the firmware and only run on the build they came from (BUILDING.md, Engine plugins).
+This is for added plugins. The engines and effects listed in `app/plugins.list` (the plugins page's "built in" ones)
+are also installable, but they are not plugins of this kind: they are the firmware's own engine code, moved out of
+the firmware into their own slots of flash so they can be removed. They call into the firmware directly (its shared
+oscillators, filters, tables and sample code) and keep their RAM in it, at addresses fixed when the firmware is linked,
+so they only run on the build they came from (BUILDING.md, Engine plugins). An added plugin calls nothing in the
+firmware: everything it uses is in `loomplug.h`, so it runs on any firmware with the same interface. Making the
+built-in engines plugins of that kind would mean giving each its own copy of what it now shares (more flash for
+each) and an interface wide enough for kits, samples and grains.
 
 ## Quick start
 
@@ -26,8 +32,10 @@ defaults, all at 0 and all at full. It stops on silence, a value that is not a n
 `--wav` saves the default notes so you can listen. Then it builds `app/build/mysynth.lplug`.
 
 To install, use the command above, or the site's plugins page (`plugins/`) under
-Added plugins: a plugin folder in `plugins/` gets an Install button there of its own; any other `.lplug` can be chosen as a file. Then switch the FM-1 off and on. To remove it: `loom_plugins.py uninstall mysynth`, or Remove on the
-page. It stops at once.
+Added plugins: a plugin folder in `plugins/` gets an Install button there of its own; any other `.lplug` can be
+chosen as a file. Then restart the FM-1: Restart the FM-1 on the page, `loom_plugins.py restart` (or `install
+--restart`), or switch it off and on. A restart is refused while the FM-1 plays or has changes not saved. To remove
+it: `loom_plugins.py uninstall mysynth`, or Remove on the page. It stops at once.
 
 ## The source
 
@@ -50,6 +58,7 @@ and defines one `lp_desc_t` called `LP_SYMBOL`.
 | `state` | Bytes of state a voice needs, up to 3072 (`LP_STATE_MAX`). 0 means 272 |
 | `run` | Makes the sound |
 | `picture` | Optional: draws the engine's screen |
+| `about` | Optional: what it is, up to 31 characters ("a modal concert grand piano"), shown on the plugins page |
 
 ### Knobs
 

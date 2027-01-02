@@ -92,5 +92,5 @@ const lp_fx_desc_t LP_SYMBOL = {
     .tail = 1,
     .mem = sizeof(echo_t),
     .run = echo_run,
-    .about = "a ping-pong delay on the beat",
+    .about = "ping-pong delay on the beat",
 };

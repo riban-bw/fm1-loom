@@ -128,6 +128,7 @@ LP_INLINE int lp_names_count(const char *s)
     return n;
 }
 
+#define LP_ABOUT_LEN 32               /* a plugin's description (.about), with the closing 0 */
 /* what a plugin is. abi, engine, id and name must stay first (tools/plugin_pack.py reads them) */
 typedef struct lp_desc {
     uint32_t abi;                     /* LP_ABI */
@@ -155,11 +156,13 @@ typedef struct lp_desc {
     lp_knob_t yknob[4];               /* its knobs */
     lp_knob_t opt[4];                 /* options in the SEL list of the sound's pages, under "more knobs": a switch
                                        * (LP_SWITCH) or an amount; no name, none */
+    char about[LP_ABOUT_LEN];         /* what it is, for the plugins page ("a grand piano, modelled"); "": none */
 } lp_desc_t;
 #if UINTPTR_MAX == 0xFFFFFFFFu
 #include <stddef.h>
 _Static_assert(offsetof(lp_desc_t, engine) == 4, "lp_desc_t.engine where app/plugins.c reads it");
-_Static_assert(offsetof(lp_desc_t, state) == 108, "lp_desc_t.state where tools/plugin_pack.py reads it");
+_Static_assert(offsetof(lp_desc_t, state) == 108 && offsetof(lp_desc_t, about) == 180,
+               "lp_desc_t.state and .about where tools/plugin_pack.py reads them");
 #endif
 
 LP_INLINE uint32_t lp_rand(uint32_t *s)
@@ -183,7 +186,7 @@ LP_INLINE uint32_t lp_rand(uint32_t *s)
 #define LP_FX_SUB 32                  /* its run() is asked for at most this many frames */
 #define LP_FX_MEM_MAX 65536u          /* the most memory it may ask for, bytes */
 enum { LP_DIRT = 1, LP_COLOR, LP_MOVEMENT, LP_SPACE };   /* the effects list's groups, where it is shown */
-#define LP_FX_ABOUT_LEN 32            /* an effect's description, with the closing 0 */
+#define LP_FX_ABOUT_LEN LP_ABOUT_LEN  /* an effect's description, with the closing 0 */
 typedef struct {
     float knob[3];                    /* its knobs, 0..1 (after the track's LFO) */
     float bpm;                        /* the tempo */
